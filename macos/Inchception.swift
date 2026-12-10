@@ -275,7 +275,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Display"), displays],
             [NSTextField(labelWithString: "Physical display (inches)"), physical],
-            [NSTextField(labelWithString: "Workspace size (inches)"), desired]
+            [NSTextField(labelWithString: "Desired size (inches)"), desired]
         ])
         grid.rowSpacing = 10
         grid.columnSpacing = 12

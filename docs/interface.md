@@ -23,3 +23,7 @@ Windows now paints rounded native settings cards, owner-drawn native buttons (wi
 ## Application rows and preview refinement
 
 The Windows UI screenshot confirmed the cards and preview render locally. The next revision uses owner-drawn native listbox rows with real locally extracted executable icons, application names, window titles and separate state labels. Unknown executable names fall back to their stems and inaccessible icons to the generic system icon. Single-click/keyboard selection replaces the Select button without bypassing fit/restore identity checks. Live preview shows estimated diagonal, computed dimensions, current host resolution, and matching disabled pixel fields. Native inputs remain for accessibility; full custom input styling is deferred. Mac layout keeps the corresponding preview treatment; native window-list feature parity remains future work.
+
+## Inches-first sizing
+
+The primary Windows workspace input is now an editable desired-diagonal combobox with common inch presets and arbitrary positive custom values. Resolution presets remain an alternative sizing mode; width/height inputs are shown only for custom resolution. The desired diagonal is shown as an estimate while pixel modes are active and the previously entered inch value is restored when switching back. Actual computed pixels are still shown in the live preview. The Mac physical-size input uses the same label. Local verification pending.

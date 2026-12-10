@@ -67,6 +67,8 @@ const PHYSICAL_FIELD: usize = 118;
 const DESIRED_FIELD: usize = 119;
 const WIDTH_FIELD: usize = 120;
 const HEIGHT_FIELD: usize = 121;
+const INCH_PRESETS: &[&str] = &["19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "32", "34", "38", "40", "42", "43", "48", "49", "55"];
+
 const VIRTUAL_TIMER: usize = 3;
 const VIRTUAL_EVENT: u32 = WM_APP + 1;
 const IDLE_INTERVAL: u32 = 250;
@@ -577,6 +579,9 @@ struct App {
     preview_diagonal: String,
     custom_pixels: (String, String),
     previous_size_mode: isize,
+    desired_caption: HWND,
+    pixel_controls: [HWND; 4],
+    last_inches: String,
     advanced: Vec<HWND>,
     advanced_open: bool,
 }
@@ -602,6 +607,9 @@ impl App {
                         / f64::from(host.width).hypot(f64::from(host.height)))
                     .map(|value| format!("{value:.1}″").replace(".0″", "″"))
                     .unwrap_or_default();
+                if mode != 0 && text(self.desired) != diagonal.trim_end_matches('″') {
+                    set_text(self.desired, diagonal.trim_end_matches('″'));
+                }
                 (Some((host, region)),
                     format!("{} × {} px · {:.1}% of display area\r\nDisplay: {} × {} px",
                         region.width, region.height,
@@ -614,6 +622,9 @@ impl App {
                     for field in [self.pixel_width, self.pixel_height] {
                         if !text(field).is_empty() { set_text(field, ""); }
                     }
+                }
+                if unsafe { SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0) } != 0 && !text(self.desired).is_empty() {
+                    set_text(self.desired, "");
                 }
                 (None, error, String::new())
             }
@@ -746,7 +757,17 @@ impl App {
                 set_text(self.pixel_width, &self.custom_pixels.0);
                 set_text(self.pixel_height, &self.custom_pixels.1);
             }
+            if self.previous_size_mode == 0 && index != 0 {
+                self.last_inches = text(self.desired);
+            }
+            if index == 0 && self.previous_size_mode != 0 {
+                set_text(self.desired, &self.last_inches);
+            }
             self.previous_size_mode = index;
+            set_text(self.desired_caption, if index == 0 { "Desired size (inches)" } else { "Estimated size (inches)" });
+            for &field in &self.pixel_controls {
+                ShowWindow(field, if custom { SW_SHOW } else { SW_HIDE });
+            }
             EnableWindow(self.desired, (index == 0) as i32);
             EnableWindow(self.pixel_width, custom as i32);
             EnableWindow(self.pixel_height, custom as i32);
@@ -1493,8 +1514,25 @@ unsafe extern "system" fn window_proc(
         WM_COMMAND => {
             let id = wparam & 0xffff;
             let notification = wparam >> 16;
-            if matches!(id, PHYSICAL_FIELD | DESIRED_FIELD | WIDTH_FIELD | HEIGHT_FIELD) && notification == EN_CHANGE as usize {
+            if (matches!(id, PHYSICAL_FIELD | WIDTH_FIELD | HEIGHT_FIELD) && notification == EN_CHANGE as usize)
+                || (id == DESIRED_FIELD && notification == CBN_EDITCHANGE as usize) {
                 APP.with(|slot| { if let Ok(mut slot) = slot.try_borrow_mut() { if let Some(app) = slot.as_mut() { app.update_preview(); } } });
+                return 0;
+            }
+            if id == DESIRED_FIELD && notification == CBN_SELCHANGE as usize {
+                // A dropdown selection can precede the edit's text update. Read the
+                // selected preset directly; the normal timer also refreshes preview.
+                APP.with(|slot| {
+                    if let Ok(mut slot) = slot.try_borrow_mut() {
+                        if let Some(app) = slot.as_mut() {
+                            let index = unsafe { SendMessageW(app.desired, CB_GETCURSEL, 0, 0) };
+                            if let Some(value) = usize::try_from(index).ok().and_then(|i| INCH_PRESETS.get(i)) {
+                                set_text(app.desired, value);
+                            }
+                            app.update_preview();
+                        }
+                    }
+                });
                 return 0;
             }
             if (id == SIZE_MODE && notification == CBN_SELCHANGE as usize) || (id == WINDOW_LIST && notification == LBN_SELCHANGE as usize) {
@@ -1820,12 +1858,19 @@ pub fn run() -> Result<(), String> {
         section("Applications", (404, 85, 402, 24))?;
         add("STATIC", "Physical display (inches)", 0, 0, (24, 114, 210, 24))?;
         let physical = add("EDIT", &physical_label, PHYSICAL_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (256, 110, 112, 28))?;
-        add("STATIC", "Workspace size", 0, 0, (24, 143, 240, 24))?;
-        let size_mode = add("COMBOBOX", "", SIZE_MODE, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (24, 164, 344, 300))?;
+        let desired_caption = add("STATIC", "Desired size (inches)", 0, 0, (24, 146, 210, 24))?;
+        let desired = add("COMBOBOX", "", DESIRED_FIELD, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN as u32 | CBS_AUTOHSCROLL as u32, (256, 142, 112, 300))?;
+        for value in INCH_PRESETS {
+            let value = wide(value);
+            if SendMessageW(desired, CB_ADDSTRING, 0, value.as_ptr() as LPARAM) < 0 {
+                return Err("Cannot populate inch presets.".into());
+            }
+        }
+        let size_mode = add("COMBOBOX", "", SIZE_MODE, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (24, 177, 344, 300))?;
         let mut selected_mode = 0;
         let mut desired_value = 32.0;
         let (mut width_value, mut height_value) = (1920, 1080);
-        let mut labels = vec!["Physical size (inches)"];
+        let mut labels = vec!["Size by diagonal (inches)"];
         labels.extend(PRESETS.iter().map(|(label, _, _)| *label));
         labels.push("Custom resolution");
         for label in labels {
@@ -1847,12 +1892,14 @@ pub fn run() -> Result<(), String> {
         let desired_label = desired_value.to_string();
         let width_label = width_value.to_string();
         let height_label = height_value.to_string();
-        add("STATIC", "Inches", 0, 0, (24, 200, 54, 24))?;
-        let desired = add("EDIT", &desired_label, DESIRED_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (81, 196, 65, 28))?;
-        add("STATIC", "Pixels", 0, 0, (155, 200, 48, 24))?;
-        let pixel_width = add("EDIT", &width_label, WIDTH_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (208, 196, 65, 28))?;
-        add("STATIC", "x", 0, 0, (277, 200, 12, 24))?;
-        let pixel_height = add("EDIT", &height_label, HEIGHT_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 196, 78, 28))?;
+        set_text(desired, &desired_label);
+        // Keep the pixel controls out of the default inch-based workspace UI.
+        let pixel_caption = add("STATIC", "Custom pixels", 0, 0, (24, 205, 178, 24))?;
+        let pixel_width = add("EDIT", &width_label, WIDTH_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (208, 201, 65, 26))?;
+        let pixel_times = add("STATIC", "x", 0, 0, (277, 205, 12, 24))?;
+        let pixel_height = add("EDIT", &height_label, HEIGHT_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 201, 78, 26))?;
+        let pixel_controls = [pixel_caption, pixel_width, pixel_times, pixel_height];
+        for &field in &pixel_controls { ShowWindow(field, SW_HIDE); }
         add("BUTTON", "Save as default", SAVE_DEFAULT, WS_TABSTOP, (24, 396, 166, 30))?;
         add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (202, 396, 166, 30))?;
         add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (24, 433, 344, 36))?;
@@ -1913,6 +1960,9 @@ pub fn run() -> Result<(), String> {
                 preview_diagonal: String::new(),
                 custom_pixels: (width_value.to_string(), height_value.to_string()),
                 previous_size_mode: selected_mode as isize,
+                desired_caption,
+                pixel_controls,
+                last_inches: desired_label,
                 advanced,
                 advanced_open: false,
             });
