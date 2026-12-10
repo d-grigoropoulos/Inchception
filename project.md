@@ -373,3 +373,7 @@ Opt-in after a successful Fit, freeze the selected target's monitor, workspace a
 ## 23. Local build failure recovery
 
 Give the window picker enumeration vector an explicit Vec<WindowChoice> type: the EnumWindows LPARAM cast erases the type relationship to the callback, producing E0282 without an annotation. The Windows launcher captures local Cargo stdout/stderr in target/inchception-build.log and offers to open it after a failed build. Compile the GUI alone into target/launcher-build, then copy to a sibling temporary file and rename over the installed GUI only after success, source identity checks and a closed-process check. Keep launcher and CLI refresh in the manual script; refuse manual builds while the launcher is running. Local verification remains required. No hosted CI or uploads of logs or binaries.
+
+## 24. Local verification baseline
+
+For the implementation through commit `be444d2`, the user reported passing local Windows checks for window dropdown selection, resizing, black matte, emergency keyboard shortcut and original window restoration. The initial checklist also marked virtual maximize as passed, but the user subsequently asked what it meant; treat that test as unconfirmed until explicitly retested. These are user-reported smoke tests, not evidence of full platform compatibility, calibration accuracy, or successful execution of every Cargo quality check. All verification remains local-only.

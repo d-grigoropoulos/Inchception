@@ -8,7 +8,7 @@ Inchception aims to simulate a smaller physical workspace within a larger displa
 
 ## Current status
 
-M1 Windows GUI prototype: select a normal resizable window, preview its target geometry, fit and restore its placement. The CLI remains available separately. Native behavior is pending manual verification; optional cinematic matte overlays are implemented but pending native testing. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
+M1 Windows GUI prototype: select a normal resizable window, preview its target geometry, fit and restore its placement. The CLI remains available separately. The user reports successful local checks of the window dropdown, resizing, matte, emergency matte shortcut and original window restoration. Virtual maximize verification is pending clarification. Broader compatibility and calibration accuracy remain unverified. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
 
 ## Build and run locally
 
