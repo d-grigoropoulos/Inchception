@@ -421,3 +421,7 @@ User prefers Apple aesthetics and wants a unified interface across Windows/macOS
 ## 35. Apple-inspired visual implementation
 
 Replace bare Windows control layout with grouped cards, rounded owner-drawn buttons, dynamic geometry preview and a collapsible calibration section. Native inputs, keyboard focus, emergency restore paths and window-management adapters are retained. The macOS interface follows the same composition. System colors and native text remain the default rather than an independent forced dark theme. Windows testing comes first; no compilation, lint or test run outside local machines.
+
+## 36. Windows UI refinement — app rows and preview
+
+User confirmed the redesigned Windows interface launches and renders by screenshot. Refine the application list with two-line native owner-drawn rows and local executable icons, retaining meaningful listbox strings, stable identity, scroll position and keyboard focus. Query only limited process information; do not use presentation metadata for window authorization. Extract icons only when a window list changes and reuse per-process resources; release owned icons with DestroyIcon. Remove separate Select button, use selection change and existing fit revalidation. Show estimated physical diagonal and current display resolution; reflect the computed pixel dimensions in disabled fields for inches mode, preserving last custom dimensions when switching modes. Keep calibration and restore workflows. Local build and functional verification of this revision pending.

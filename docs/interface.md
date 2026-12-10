@@ -19,3 +19,7 @@ Both adapters follow the same layout contract, but render native controls. This 
 ## Implemented visual pass
 
 Windows now paints rounded native settings cards, owner-drawn native buttons (with keyboard focus cues and system colors), and a scaled black/cyan monitor preview computed by the same geometry used for fitting. Advanced calibration controls are collapsed by default; expansion resizes the panel. Keep native input controls and the application list, including stable window identity. The Mac version uses the same composition and native AppKit controls. The app list still has platform-specific functionality and per-window app icons are not implemented. Local acceptance required.
+
+## Application rows and preview refinement
+
+The Windows UI screenshot confirmed the cards and preview render locally. The next revision uses owner-drawn native listbox rows with real locally extracted executable icons, application names, window titles and separate state labels. Unknown executable names fall back to their stems and inaccessible icons to the generic system icon. Single-click/keyboard selection replaces the Select button without bypassing fit/restore identity checks. Live preview shows estimated diagonal, computed dimensions, current host resolution, and matching disabled pixel fields. Native inputs remain for accessibility; full custom input styling is deferred. Mac layout keeps the corresponding preview treatment; native window-list feature parity remains future work.

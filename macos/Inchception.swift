@@ -162,6 +162,7 @@ final class MattePanel: NSPanel {
 final class WorkspacePreview: NSView {
     var aspect: CGFloat = 16.0 / 9.0 { didSet { needsDisplay = true } }
     var fraction: CGFloat = 0 { didSet { needsDisplay = true } }
+    var diagonalLabel: String = "" { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
@@ -178,6 +179,14 @@ final class WorkspacePreview: NSView {
         let line = NSBezierPath(roundedRect: inner, xRadius: 1, yRadius: 1)
         line.lineWidth = 1.5
         line.stroke()
+        if inner.width >= 40 && inner.height >= 24 {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 18, weight: .medium),
+                .foregroundColor: NSColor.white
+            ]
+            let size = (diagonalLabel as NSString).size(withAttributes: attributes)
+            (diagonalLabel as NSString).draw(at: NSPoint(x: inner.midX - size.width/2, y: inner.midY - size.height/2), withAttributes: attributes)
+        }
     }
 }
 
@@ -285,7 +294,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controlsButtons.orientation = .horizontal
         let workspaceHelp = NSTextField(wrappingLabelWithString: "Focused windows are confined on mouse release. Native fullscreen Spaces are excluded.")
         workspaceHelp.textColor = .secondaryLabelColor
-        diagram.heightAnchor.constraint(equalToConstant: 105).isActive = true
+        diagram.heightAnchor.constraint(equalToConstant: 125).isActive = true
         let left = column([heading("Workspace"), grid, diagram, preview, settingsButtons, controlsButtons,
                            matteOption, workspaceHelp])
         start.keyEquivalent = "\r"
@@ -468,6 +477,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let ratio = target / host
         diagram.aspect = screen.frame.width / screen.frame.height
         diagram.fraction = CGFloat(ratio)
+        diagram.diagonalLabel = String(format: "%.1f″", target).replacingOccurrences(of: ".0″", with: "″")
         let w = Int((screen.frame.width * ratio).rounded())
         let h = Int((screen.frame.height * ratio).rounded())
         preview.stringValue = "\(w) × \(h) logical points · \(String(format: "%.2f", ratio * 100))% of display"

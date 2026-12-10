@@ -33,7 +33,7 @@ fn rounded(dc: HDC, r: RECT, radius: i32, fill: u32, border: u32) {
     }
 }
 
-pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect, Rect)>) {
+pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect, Rect)>, diagonal: &str) {
     // SAFETY: called only for WM_PAINT on the owning thread; pair BeginPaint/EndPaint.
     unsafe {
         let mut ps = PAINTSTRUCT::default();
@@ -42,15 +42,15 @@ pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect
         let paper = GetSysColor(COLOR_WINDOW);
         let edge = GetSysColor(COLOR_3DFACE);
         FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_3DFACE));
-        let status_y = if advanced { 695 } else { 580 };
-        for bounds in [[12, 8, 820, 70], [12, 78, 380, 520], [392, 78, 820, 520],
+        let status_y = if advanced { 725 } else { 610 };
+        for bounds in [[12, 8, 820, 70], [12, 78, 380, 550], [392, 78, 820, 550],
                        [12, status_y, 820, status_y + 54]] {
             rounded(dc, scaled_rect(bounds, dpi), (16 * dpi / 96).max(1), paper, edge);
         }
         if advanced {
-            rounded(dc, scaled_rect([12, 580, 820, 684], dpi), (16 * dpi / 96).max(1), paper, edge);
+            rounded(dc, scaled_rect([12, 610, 820, 714], dpi), (16 * dpi / 96).max(1), paper, edge);
         }
-        let slot = scaled_rect([24, 230, 368, 335], dpi);
+        let slot = scaled_rect([24, 230, 368, 355], dpi);
         FillRect(dc, &slot, GetSysColorBrush(COLOR_WINDOW));
         if let Some((host, region)) = geometry {
             let max_w = f64::from(slot.right - slot.left - 4);
@@ -69,6 +69,19 @@ pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect
                 let inner = RECT { left, top, right: left + (f64::from(region.width) * factor).round() as i32,
                     bottom: top + (f64::from(region.height) * factor).round() as i32 };
                 rounded(dc, inner, 2, black, rgb(0, 220, 233));
+                if !diagonal.is_empty() && inner.right - inner.left >= 40 * dpi / 96 && inner.bottom - inner.top >= 24 * dpi / 96 {
+                    let font = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr());
+                    let old_font = if font.is_null() { null_mut() } else { SelectObject(dc, font) };
+                    let old_mode = SetBkMode(dc, TRANSPARENT as i32);
+                    let old_color = SetTextColor(dc, rgb(238, 238, 238));
+                    let value = wide(diagonal);
+                    let mut bounds = inner;
+                    DrawTextW(dc, value.as_ptr(), (value.len() - 1) as i32, &mut bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                    SetTextColor(dc, old_color);
+                    SetBkMode(dc, old_mode);
+                    if !old_font.is_null() { SelectObject(dc, old_font); }
+                    if !font.is_null() { DeleteObject(font); }
+                }
             }
         }
         EndPaint(hwnd, &ps);

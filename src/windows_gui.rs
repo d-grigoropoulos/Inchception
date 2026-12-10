@@ -5,6 +5,8 @@ use inchception::geometry::{
 };
 #[path = "windows_appearance.rs"]
 mod windows_appearance;
+#[path = "windows_app_rows.rs"]
+mod windows_app_rows;
 #[path = "windows_matte.rs"]
 mod windows_matte;
 #[path = "windows_monitor.rs"]
@@ -572,6 +574,9 @@ struct App {
     choices: Vec<WindowChoice>,
     preview_label: HWND,
     preview_geometry: Option<(Rect, Rect)>,
+    preview_diagonal: String,
+    custom_pixels: (String, String),
+    previous_size_mode: isize,
     advanced: Vec<HWND>,
     advanced_open: bool,
 }
@@ -582,19 +587,44 @@ impl App {
             let region = self.region_for(&display)?;
             Ok((display.bounds, region))
         });
-        let (next, label) = match geometry {
-            Ok((host, region)) => (Some((host, region)), format!("{} × {} pixels · {:.1}% of display area",
-                region.width, region.height,
-                100.0 * f64::from(region.width) * f64::from(region.height)
-                    / (f64::from(host.width) * f64::from(host.height)))),
-            Err(error) => (None, error),
+        let (next, label, diagonal) = match geometry {
+            Ok((host, region)) => {
+                let mode = unsafe { SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0) };
+                if mode == 0 {
+                    for (field, value) in [(self.pixel_width, region.width), (self.pixel_height, region.height)] {
+                        let value = value.to_string();
+                        if text(field) != value { set_text(field, &value); }
+                    }
+                }
+                let diagonal = self.physical_inches().ok()
+                    .filter(|value| value.is_finite() && *value > 0.0)
+                    .map(|value| value * f64::from(region.width).hypot(f64::from(region.height))
+                        / f64::from(host.width).hypot(f64::from(host.height)))
+                    .map(|value| format!("{value:.1}″").replace(".0″", "″"))
+                    .unwrap_or_default();
+                (Some((host, region)),
+                    format!("{} × {} px · {:.1}% of display area\r\nDisplay: {} × {} px",
+                        region.width, region.height,
+                        100.0 * f64::from(region.width) * f64::from(region.height)
+                            / (f64::from(host.width) * f64::from(host.height)),
+                        host.width, host.height), diagonal)
+            }
+            Err(error) => {
+                if unsafe { SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0) } == 0 {
+                    for field in [self.pixel_width, self.pixel_height] {
+                        if !text(field).is_empty() { set_text(field, ""); }
+                    }
+                }
+                (None, error, String::new())
+            }
         };
         if text(self.preview_label) != label {
             set_text(self.preview_label, &label);
         }
-        if self.preview_geometry != next {
+        if self.preview_geometry != next || self.preview_diagonal != diagonal {
             self.preview_geometry = next;
-            let rect = windows_appearance::scaled_rect([24, 230, 368, 335], self.scale);
+            self.preview_diagonal = diagonal;
+            let rect = windows_appearance::scaled_rect([24, 230, 368, 355], self.scale);
             // SAFETY: invalidate the diagram only, avoiding repaint of native inputs.
             unsafe { InvalidateRect(self.host, &rect, 0) };
         }
@@ -602,7 +632,7 @@ impl App {
 
     fn toggle_advanced(&mut self) -> Result<String, String> {
         let open = !self.advanced_open;
-        let height = if open { 756 } else { 644 };
+        let height = if open { 786 } else { 674 };
         // SAFETY: own top-level window and controls on this GUI thread.
         unsafe {
             let mut client = RECT::default();
@@ -628,7 +658,7 @@ impl App {
             }
             let button = GetDlgItem(self.host, ADVANCED as i32);
             set_text(button, if open { "Advanced display settings  ▾" } else { "Advanced display settings  ▸" });
-            let y = if open { 710 } else { 595 };
+            let y = if open { 740 } else { 625 };
             SetWindowPos(self.status, null_mut(), 24 * self.scale / 96, y * self.scale / 96,
                 782 * self.scale / 96, 42 * self.scale / 96, SWP_NOZORDER | SWP_NOACTIVATE);
             InvalidateRect(self.host, null(), 1);
@@ -703,11 +733,20 @@ impl App {
         self.region_for(&self.display()?)
     }
 
-    fn mode_changed(&self) {
+    fn mode_changed(&mut self) {
         // SAFETY: all controls belong to our GUI thread.
         unsafe {
             let index = SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0);
-            let custom = index == PRESETS.len() as isize + 1;
+            let custom_index = PRESETS.len() as isize + 1;
+            let custom = index == custom_index;
+            if self.previous_size_mode == custom_index && !custom {
+                self.custom_pixels = (text(self.pixel_width), text(self.pixel_height));
+            }
+            if custom && self.previous_size_mode != custom_index {
+                set_text(self.pixel_width, &self.custom_pixels.0);
+                set_text(self.pixel_height, &self.custom_pixels.1);
+            }
+            self.previous_size_mode = index;
             EnableWindow(self.desired, (index == 0) as i32);
             EnableWindow(self.pixel_width, custom as i32);
             EnableWindow(self.pixel_height, custom as i32);
@@ -816,7 +855,7 @@ impl App {
                 self.bar,
                 null_mut(),
                 margin,
-                642 * self.scale / 96,
+                672 * self.scale / 96,
                 pixels,
                 (5 * self.scale / 96).max(3),
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
@@ -1291,32 +1330,48 @@ impl App {
         let choices = window_choices()?;
         let count = choices.len();
         if self.choices != choices {
-            // SAFETY: listbox belongs to our GUI thread; preserve selected HWND.
+            // SAFETY: listbox belongs to our GUI thread; preserve selected HWND/PID/TID.
             let previous = unsafe { SendMessageW(self.window_list, LB_GETCURSEL, 0, 0) };
             let identity = usize::try_from(previous).ok().and_then(|i| self.choices.get(i))
                 .map(|c| (c.hwnd, c.process, c.thread));
-            unsafe { SendMessageW(self.window_list, LB_RESETCONTENT, 0, 0) };
-            self.choices.clear();
-            for choice in choices {
-                let state = if choice.resizable { choice.state } else { "Not resizable" };
-                // Keep identity (including PID/TID) internally, not in the visible title.
-                let label = if state == "Open" {
-                    wide(&choice.title)
-                } else {
-                    wide(&format!("{}  —  {state}", choice.title))
-                };
-                let index = unsafe { SendMessageW(self.window_list, LB_ADDSTRING, 0, label.as_ptr() as LPARAM) };
-                if index < 0 {
-                    return Err("Cannot populate application list.".into());
+            let old_top = unsafe { SendMessageW(self.window_list, LB_GETTOPINDEX, 0, 0) };
+            let top_identity = usize::try_from(old_top).ok().and_then(|i| self.choices.get(i))
+                .map(|c| (c.hwnd, c.process, c.thread));
+            let labels = windows_app_rows::replace_rows(&choices);
+            unsafe {
+                SendMessageW(self.window_list, WM_SETREDRAW, 0, 0);
+                SendMessageW(self.window_list, LB_RESETCONTENT, 0, 0);
+            }
+            let mut failed = false;
+            for label in labels {
+                let label = wide(&label);
+                if unsafe { SendMessageW(self.window_list, LB_ADDSTRING, 0, label.as_ptr() as LPARAM) } < 0 {
+                    failed = true;
+                    break;
                 }
-                self.choices.push(choice);
             }
-            if let Some(index) = self.choices.iter().position(|c| Some((c.hwnd, c.process, c.thread)) == identity) {
-                unsafe { SendMessageW(self.window_list, LB_SETCURSEL, index, 0) };
+            if failed {
+                unsafe { SendMessageW(self.window_list, LB_RESETCONTENT, 0, 0); }
+                self.choices.clear();
+                windows_app_rows::replace_rows(&[]);
+            } else {
+                self.choices = choices;
+                if let Some(index) = self.choices.iter().position(|c| Some((c.hwnd, c.process, c.thread)) == identity) {
+                    unsafe { SendMessageW(self.window_list, LB_SETCURSEL, index, 0) };
+                }
+                if let Some(index) = self.choices.iter().position(|c| Some((c.hwnd, c.process, c.thread)) == top_identity) {
+                    unsafe { SendMessageW(self.window_list, LB_SETTOPINDEX, index, 0) };
+                }
             }
+            unsafe {
+                SendMessageW(self.window_list, WM_SETREDRAW, 1, 0);
+                InvalidateRect(self.window_list, null(), 1);
+            }
+            if failed { return Err("Cannot populate application list.".into()); }
         }
-        set_text(self.list_count, &format!("Open applications ({count}) · auto-refresh"));
-        Ok(format!("{count} open windows. Choose a window, then Fit window; double-click to select."))
+        let label = format!("{} open window{} · Auto-refresh", count, if count == 1 { "" } else { "s" });
+        if text(self.list_count) != label { set_text(self.list_count, &label); }
+        Ok("Choose an application, then Fit window.".into())
     }
 
     fn select_window(&mut self) -> Result<String, String> {
@@ -1409,12 +1464,13 @@ unsafe extern "system" fn window_proc(
                 let app = state.as_ref().and_then(|slot| slot.as_ref());
                 // Painting never calls the window-management backend.
                 windows_appearance::paint(hwnd, app.map_or(96, |app| app.scale),
-                    app.is_some_and(|app| app.advanced_open), app.and_then(|app| app.preview_geometry));
+                    app.is_some_and(|app| app.advanced_open), app.and_then(|app| app.preview_geometry),
+                    app.map_or("", |app| app.preview_diagonal.as_str()));
             });
             return 0;
         }
         WM_DRAWITEM => {
-            if windows_appearance::draw_button(lparam, WORKSPACE_ON) { return 1; }
+            if windows_appearance::draw_button(lparam, WORKSPACE_ON) || windows_app_rows::draw_row(lparam) { return 1; }
         }
         WM_CTLCOLORSTATIC => {
             // Use the window background for text labels, but preserve the
@@ -1426,7 +1482,10 @@ unsafe extern "system" fn window_proc(
                 if len > 0 && String::from_utf16_lossy(&class[..len as usize]).eq_ignore_ascii_case("Static") {
                     let dc = wparam as HDC;
                     SetBkColor(dc, GetSysColor(COLOR_WINDOW));
-                    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+                    let muted = matches!(GetDlgCtrlID(lparam as HWND), 122..=124);
+                    SetTextColor(dc, GetSysColor(if muted {
+                        windows_sys::Win32::Graphics::Gdi::COLOR_GRAYTEXT
+                    } else { COLOR_WINDOWTEXT }));
                     return GetSysColorBrush(COLOR_WINDOW) as LRESULT;
                 }
             }
@@ -1438,13 +1497,19 @@ unsafe extern "system" fn window_proc(
                 APP.with(|slot| { if let Ok(mut slot) = slot.try_borrow_mut() { if let Some(app) = slot.as_mut() { app.update_preview(); } } });
                 return 0;
             }
-            if (id == SIZE_MODE && notification == CBN_SELCHANGE as usize) || (id == WINDOW_LIST && notification == LBN_DBLCLK as usize) {
+            if (id == SIZE_MODE && notification == CBN_SELCHANGE as usize) || (id == WINDOW_LIST && notification == LBN_SELCHANGE as usize) {
                 APP.with(|slot| {
                     if let Ok(mut slot) = slot.try_borrow_mut() {
                         if let Some(app) = slot.as_mut() {
                             if id == SIZE_MODE { app.mode_changed(); app.update_preview(); } else {
-                                let result = app.action(PICK);
-                                app.message(&result.unwrap_or_else(|e| e));
+                                // Highlighting is enough; never disturb an active fitted target.
+                                if app.target.as_ref().is_some_and(|target| target.original.is_some()) {
+                                    app.message("Restore the fitted window before fitting another.");
+                                } else {
+                                    let result = app.action(PICK);
+                                    app.message(&result.unwrap_or_else(|e| e));
+                                    app.update_preview();
+                                }
                             }
                         }
                     }
@@ -1750,7 +1815,7 @@ pub fn run() -> Result<(), String> {
             control(host, "STATIC", label, 0, 0, bounds, (scale, heading.0))
         };
         section("Inchception", (24, 16, 344, 25))?;
-        add("STATIC", "A screen within a screen.", 0, 0, (24, 42, 344, 22))?;
+        add("STATIC", "A screen within a screen.", 122, 0, (24, 42, 344, 22))?;
         section("Workspace", (24, 85, 344, 24))?;
         section("Applications", (404, 85, 402, 24))?;
         add("STATIC", "Physical display (inches)", 0, 0, (24, 114, 210, 24))?;
@@ -1788,33 +1853,33 @@ pub fn run() -> Result<(), String> {
         let pixel_width = add("EDIT", &width_label, WIDTH_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (208, 196, 65, 28))?;
         add("STATIC", "x", 0, 0, (277, 200, 12, 24))?;
         let pixel_height = add("EDIT", &height_label, HEIGHT_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 196, 78, 28))?;
-        add("BUTTON", "Save as default", SAVE_DEFAULT, WS_TABSTOP, (24, 365, 166, 30))?;
-        add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (202, 365, 166, 30))?;
-        add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (24, 402, 344, 36))?;
-        let workspace_status = add("STATIC", "Workspace: off", 0, 0, (24, 479, 344, 34))?;
-        let preview_label = add("STATIC", "Choose workspace dimensions", 0, 0, (24, 338, 344, 25))?;
-        add("BUTTON", "Advanced display settings  ▸", ADVANCED, WS_TABSTOP, (12, 533, 808, 36))?;
-        let source = add("STATIC", "Size source: manual / local default", 0, 0, (24, 587, 344, 24))?;
-        let ruler_label = add("STATIC", "Show ruler on target monitor.", 0, 0, (24, 614, 344, 24))?;
-        let bar = add("STATIC", "", 0, BLACK_RECT, (24, 642, 1, 5))?;
+        add("BUTTON", "Save as default", SAVE_DEFAULT, WS_TABSTOP, (24, 396, 166, 30))?;
+        add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (202, 396, 166, 30))?;
+        add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (24, 433, 344, 36))?;
+        let workspace_status = add("STATIC", "Workspace: off", 0, 0, (24, 510, 344, 34))?;
+        let preview_label = add("STATIC", "Choose workspace dimensions", 123, 0, (24, 357, 344, 38))?;
+        add("BUTTON", "Advanced display settings  ▸", ADVANCED, WS_TABSTOP, (12, 563, 808, 36))?;
+        let source = add("STATIC", "Size source: manual / local default", 0, 0, (24, 617, 344, 24))?;
+        let ruler_label = add("STATIC", "Show ruler on target monitor.", 0, 0, (24, 644, 344, 24))?;
+        let bar = add("STATIC", "", 0, BLACK_RECT, (24, 672, 1, 5))?;
         ShowWindow(bar, SW_HIDE);
-        let detect_button = add("BUTTON", "Detect display size", DETECT, WS_TABSTOP, (404, 587, 195, 30))?;
-        let ruler_button = add("BUTTON", "Show ruler", RULER, WS_TABSTOP, (611, 587, 195, 30))?;
-        let measurement_label = add("STATIC", "Measured cm:", 0, 0, (404, 635, 100, 24))?;
-        let measurement = add("EDIT", "", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (510, 631, 100, 28))?;
-        let calibrate_button = add("BUTTON", "Calibrate", CALIBRATE, WS_TABSTOP, (622, 631, 184, 28))?;
-        add("BUTTON", "Enable black matte", MATTE_ON, WS_TABSTOP, (24, 443, 344, 30))?;
-        add("STATIC", "Matte: Ctrl+Alt+M | Workspace: Ctrl+Alt+Backspace", 0, 0, (404, 494, 402, 24))?;
-        let list_count = add("STATIC", "Open windows", 0, 0, (404, 113, 402, 24))?;
-        let window_list = add("LISTBOX", "", WINDOW_LIST, WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32, (404, 137, 402, 222))?;
-        add("BUTTON", "Refresh", REFRESH, WS_TABSTOP, (404, 368, 92, 30))?;
-        add("BUTTON", "Select", PICK, WS_TABSTOP, (505, 368, 92, 30))?;
-        add("BUTTON", "Fit window", FIT, WS_TABSTOP, (606, 368, 96, 30))?;
-        add("BUTTON", "Restore", RESTORE, WS_TABSTOP, (711, 368, 95, 30))?;
-        let selected = add("STATIC", "No target selected", 0, 0, (404, 405, 402, 26))?;
-        add("BUTTON", "Enable virtual maximize", VIRTUAL_ON, WS_TABSTOP, (404, 435, 402, 30))?;
-        let virtual_status = add("STATIC", "Virtual maximize: off", 0, 0, (404, 471, 402, 24))?;
-        let status = add("STATIC", "Choose a size and enable workspace, or choose an application and fit it.", 0, 0, (24, 595, 782, 42))?;
+        let detect_button = add("BUTTON", "Detect display size", DETECT, WS_TABSTOP, (404, 617, 195, 30))?;
+        let ruler_button = add("BUTTON", "Show ruler", RULER, WS_TABSTOP, (611, 617, 195, 30))?;
+        let measurement_label = add("STATIC", "Measured cm:", 0, 0, (404, 665, 100, 24))?;
+        let measurement = add("EDIT", "", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (510, 661, 100, 28))?;
+        let calibrate_button = add("BUTTON", "Calibrate", CALIBRATE, WS_TABSTOP, (622, 661, 184, 28))?;
+        add("BUTTON", "Enable black matte", MATTE_ON, WS_TABSTOP, (24, 474, 344, 30))?;
+        add("STATIC", "Matte: Ctrl+Alt+M | Workspace: Ctrl+Alt+Backspace", 0, 0, (404, 524, 402, 24))?;
+        let list_count = add("STATIC", "Open windows", 124, 0, (404, 113, 402, 24))?;
+        let window_list = add("LISTBOX", "", WINDOW_LIST, WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32 | LBS_OWNERDRAWFIXED as u32 | LBS_HASSTRINGS as u32, (404, 137, 402, 252))?;
+        SendMessageW(window_list, LB_SETITEMHEIGHT, 0, (52 * scale / 96) as LPARAM);
+        add("BUTTON", "Refresh", REFRESH, WS_TABSTOP, (404, 398, 100, 30))?;
+        add("BUTTON", "Fit window", FIT, WS_TABSTOP, (514, 398, 182, 30))?;
+        add("BUTTON", "Restore", RESTORE, WS_TABSTOP, (706, 398, 100, 30))?;
+        let selected = add("STATIC", "No target selected", 0, 0, (404, 435, 402, 26))?;
+        add("BUTTON", "Enable virtual maximize", VIRTUAL_ON, WS_TABSTOP, (404, 465, 402, 30))?;
+        let virtual_status = add("STATIC", "Virtual maximize: off", 0, 0, (404, 501, 402, 24))?;
+        let status = add("STATIC", "Choose a size and enable workspace, or choose an application and fit it.", 0, 0, (24, 625, 782, 42))?;
         let advanced = vec![source, ruler_label, detect_button, ruler_button, measurement_label, measurement, calibrate_button];
         for &control in &advanced { ShowWindow(control, SW_HIDE); }
         APP.with(|slot| {
@@ -1845,6 +1910,9 @@ pub fn run() -> Result<(), String> {
                 choices: Vec::new(),
                 preview_label,
                 preview_geometry: None,
+                preview_diagonal: String::new(),
+                custom_pixels: (width_value.to_string(), height_value.to_string()),
+                previous_size_mode: selected_mode as isize,
                 advanced,
                 advanced_open: false,
             });
@@ -1861,7 +1929,7 @@ pub fn run() -> Result<(), String> {
         let outer = outer_rect(host)?;
         let mut client = RECT::default();
         if GetClientRect(host, &mut client) != 0 {
-            let height = 644 * scale / 96 + outer.bottom - outer.top - client.bottom;
+            let height = 674 * scale / 96 + outer.bottom - outer.top - client.bottom;
             SetWindowPos(host, null_mut(), 0, 0, outer.right - outer.left, height,
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
