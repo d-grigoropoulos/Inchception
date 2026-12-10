@@ -39,3 +39,7 @@ The official icon uses a charcoal-to-near-black diagonal gradient (#34383e → #
 ## Header and mode switches
 
 Use the installed icon in the header on both platforms. Windows matte and virtual maximize are native keyboard-operable buttons with switch-style owner drawing and explicit On/Off accessible labels, synchronized with actual mode state after actions, timers and emergency restoration. Preserve system accent and high-contrast colors. Application selection is rounded; the footer is slightly smaller but still supports two lines of errors. The Mac uses a native NSSwitch for its existing matte preference; unlike Windows, that switch configures the next workspace session. Native input styling and full dark appearance remain deferred.
+
+## Appearance and native inputs
+
+The header includes a System / Light / Dark appearance selector, applied to this app only and saved separately from workspace sizing defaults. Windows uses a shared palette for cards, labels, list rows, buttons and switches, reads the OS app-theme preference for System mode, and falls back to native colors for high contrast. Dark title bar is best-effort through DWM. Native dropdowns and some edit/scrollbar chrome retain Windows system rendering; this is intentionally not an unsupported global dark-mode hook. Native combo selection height and custom numeric edit alignment/margins improve readability. macOS uses NSAppearance with its native controls. Local visual, keyboard and contrast verification is pending.

@@ -5,6 +5,8 @@ use inchception::geometry::{
 };
 #[path = "windows_appearance.rs"]
 mod windows_appearance;
+#[path = "windows_theme.rs"]
+mod windows_theme;
 #[path = "windows_app_rows.rs"]
 mod windows_app_rows;
 #[path = "windows_matte.rs"]
@@ -28,7 +30,7 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontW, DEFAULT_GUI_FONT, DeleteObject, GetMonitorInfoW,
-    GetStockObject, GetSysColor, GetSysColorBrush, HDC, HFONT, HMONITOR, InvalidateRect,
+    GetStockObject, GetSysColorBrush, HDC, HFONT, HMONITOR, InvalidateRect,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, SetBkColor, SetTextColor,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -67,6 +69,7 @@ const PHYSICAL_FIELD: usize = 118;
 const DESIRED_FIELD: usize = 119;
 const WIDTH_FIELD: usize = 120;
 const HEIGHT_FIELD: usize = 121;
+const APPEARANCE_MODE: usize = 125;
 const INCH_PRESETS: &[&str] = &["19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "32", "34", "38", "40", "42", "43", "48", "49", "55"];
 const PHYSICAL_PRESETS: &[&str] = &["13.3", "14", "15.6", "16", "17.3", "19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "31.5", "32", "34", "38", "40", "41.5", "42", "43", "45", "48", "49", "50", "55", "57", "65", "75", "77", "83", "85", "98"];
 
@@ -585,6 +588,7 @@ struct App {
     last_inches: String,
     advanced: Vec<HWND>,
     advanced_open: bool,
+    appearance_mode: windows_theme::Mode,
 }
 
 impl App {
@@ -1496,6 +1500,42 @@ unsafe extern "system" fn window_proc(
         WM_DRAWITEM => {
             if windows_appearance::draw_button(lparam, WORKSPACE_ON, [MATTE_ON, VIRTUAL_ON]) || windows_app_rows::draw_row(lparam) { return 1; }
         }
+        WM_ERASEBKGND => {
+            // The parent paint routine fills the entire invalid region.
+            return 1;
+        }
+        WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
+            APP.with(|slot| {
+                if let Ok(slot) = slot.try_borrow() {
+                    if let Some(app) = slot.as_ref() {
+                        windows_theme::apply(hwnd, app.appearance_mode);
+                    }
+                }
+            });
+        }
+        WM_CTLCOLORLISTBOX => {
+            // The owner-drawn application list is themed. Other listboxes
+            // belong to native dropdowns and keep their native palette.
+            if unsafe { GetDlgCtrlID(lparam as HWND) } == WINDOW_LIST as i32 {
+                unsafe {
+                    SetBkColor(wparam as HDC, windows_theme::color(COLOR_WINDOW));
+                    SetTextColor(wparam as HDC, windows_theme::color(COLOR_WINDOWTEXT));
+                }
+                return windows_theme::brush(COLOR_WINDOW) as LRESULT;
+            }
+        }
+        WM_CTLCOLOREDIT => {
+            // Keep standard combo-box internals native for dropdown/caret compatibility.
+            // Standalone numeric fields receive the application palette.
+            let field = unsafe { GetDlgCtrlID(lparam as HWND) };
+            if matches!(field as usize, WIDTH_FIELD | HEIGHT_FIELD) {
+                unsafe {
+                    SetBkColor(wparam as HDC, windows_theme::color(COLOR_WINDOW));
+                    SetTextColor(wparam as HDC, windows_theme::color(COLOR_WINDOWTEXT));
+                }
+                return windows_theme::brush(COLOR_WINDOW) as LRESULT;
+            }
+        }
         WM_CTLCOLORSTATIC => {
             // Use the window background for text labels, but preserve the
             // system's disabled/read-only edit control treatment.
@@ -1505,18 +1545,35 @@ unsafe extern "system" fn window_proc(
                 let len = GetClassNameW(lparam as HWND, class.as_mut_ptr(), class.len() as i32);
                 if len > 0 && String::from_utf16_lossy(&class[..len as usize]).eq_ignore_ascii_case("Static") {
                     let dc = wparam as HDC;
-                    SetBkColor(dc, GetSysColor(COLOR_WINDOW));
+                    SetBkColor(dc, windows_theme::color(COLOR_WINDOW));
                     let muted = matches!(GetDlgCtrlID(lparam as HWND), 122..=124);
-                    SetTextColor(dc, GetSysColor(if muted {
+                    SetTextColor(dc, windows_theme::color(if muted {
                         windows_sys::Win32::Graphics::Gdi::COLOR_GRAYTEXT
                     } else { COLOR_WINDOWTEXT }));
-                    return GetSysColorBrush(COLOR_WINDOW) as LRESULT;
+                    return windows_theme::brush(COLOR_WINDOW) as LRESULT;
                 }
             }
         }
         WM_COMMAND => {
             let id = wparam & 0xffff;
             let notification = wparam >> 16;
+            if id == APPEARANCE_MODE && notification == CBN_SELCHANGE as usize {
+                APP.with(|slot| {
+                    if let Ok(mut slot) = slot.try_borrow_mut() {
+                        if let Some(app) = slot.as_mut() {
+                            let index = unsafe { SendMessageW(lparam as HWND, CB_GETCURSEL, 0, 0) };
+                            let mode = windows_theme::Mode::from_index(index);
+                            app.appearance_mode = mode;
+                            windows_theme::apply(app.host, mode);
+                            app.message(&match mode.save() {
+                                Ok(()) => "Appearance saved on this PC.".into(),
+                                Err(error) => format!("Appearance applied, but could not save: {error}"),
+                            });
+                        }
+                    }
+                });
+                return 0;
+            }
             if (matches!(id, WIDTH_FIELD | HEIGHT_FIELD) && notification == EN_CHANGE as usize)
                 || (matches!(id, PHYSICAL_FIELD | DESIRED_FIELD) && notification == CBN_EDITCHANGE as usize) {
                 APP.with(|slot| { if let Ok(mut slot) = slot.try_borrow_mut() { if let Some(app) = slot.as_mut() { app.update_preview(); } } });
@@ -1852,6 +1909,8 @@ pub fn run() -> Result<(), String> {
             control(host, class, label, id, style, bounds, (scale, font.0))
         };
         let prefs = Preferences::load().unwrap_or_default();
+        let appearance_mode = windows_theme::Mode::load();
+        windows_theme::apply(host, appearance_mode);
         let physical_label = prefs.physical.to_string();
         let heading = UiFont(CreateFontW(
             -(17 * scale / 96), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0,
@@ -1862,6 +1921,16 @@ pub fn run() -> Result<(), String> {
         };
         section("Inchception", (76, 16, 344, 25))?;
         add("STATIC", "A screen within a screen.", 122, 0, (76, 42, 344, 22))?;
+        add("STATIC", "Appearance", 122, 0, (574, 29, 90, 24))?;
+        let appearance = add("COMBOBOX", "", APPEARANCE_MODE,
+            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (670, 24, 136, 180))?;
+        for label in ["System", "Light", "Dark"] {
+            let value = wide(label);
+            if SendMessageW(appearance, CB_ADDSTRING, 0, value.as_ptr() as LPARAM) < 0 {
+                return Err("Cannot populate appearance choices.".into());
+            }
+        }
+        SendMessageW(appearance, CB_SETCURSEL, appearance_mode.index(), 0);
         section("Workspace", (24, 85, 344, 24))?;
         section("Applications", (404, 85, 402, 24))?;
         add("STATIC", "Physical display (inches)", 0, 0, (24, 114, 210, 24))?;
@@ -1912,11 +1981,19 @@ pub fn run() -> Result<(), String> {
         set_text(desired, &desired_label);
         // Keep the pixel controls out of the default inch-based workspace UI.
         let pixel_caption = add("STATIC", "Custom pixels", 0, 0, (24, 205, 178, 24))?;
-        let pixel_width = add("EDIT", &width_label, WIDTH_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (208, 201, 65, 26))?;
+        let pixel_width = add("EDIT", &width_label, WIDTH_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32 | ES_RIGHT as u32, (208, 201, 65, 26))?;
         let pixel_times = add("STATIC", "x", 0, 0, (277, 205, 12, 24))?;
-        let pixel_height = add("EDIT", &height_label, HEIGHT_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 201, 78, 26))?;
+        let pixel_height = add("EDIT", &height_label, HEIGHT_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32 | ES_RIGHT as u32, (290, 201, 78, 26))?;
         let pixel_controls = [pixel_caption, pixel_width, pixel_times, pixel_height];
         for &field in &pixel_controls { ShowWindow(field, SW_HIDE); }
+        for field in [physical, desired, size_mode, appearance] {
+            SendMessageW(field, CB_SETITEMHEIGHT, usize::MAX, (22 * scale / 96) as LPARAM);
+        }
+        for field in [pixel_width, pixel_height] {
+            // EM_SETMARGINS = 0x00d3; EC_LEFTMARGIN | EC_RIGHTMARGIN = 3.
+            let margin = (6 * scale / 96).max(1) as u32;
+            SendMessageW(field, 0x00d3, 3, (margin | (margin << 16)) as LPARAM);
+        }
         add("BUTTON", "Save as default", SAVE_DEFAULT, WS_TABSTOP, (24, 396, 166, 30))?;
         add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (202, 396, 166, 30))?;
         add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (24, 433, 344, 36))?;
@@ -1982,6 +2059,7 @@ pub fn run() -> Result<(), String> {
                 last_inches: desired_label,
                 advanced,
                 advanced_open: false,
+                appearance_mode,
             });
             if let Some(app) = slot.borrow_mut().as_mut() {
                 app.mode_changed();
@@ -2016,6 +2094,7 @@ pub fn run() -> Result<(), String> {
                         }
                     }
                 });
+                if result == 0 { windows_theme::release_brushes(); }
                 return if result < 0 {
                     Err(last_error("Message loop failed"))
                 } else {

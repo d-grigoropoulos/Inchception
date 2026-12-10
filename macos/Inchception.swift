@@ -235,6 +235,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private var running = false
     private var lastStatus = ""
     private let defaults = UserDefaults.standard
+    private let appearancePicker = NSPopUpButton()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -288,10 +289,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         logo.heightAnchor.constraint(equalToConstant: 40).isActive = true
         let headerText = column([header, subtitle])
         headerText.spacing = 2
-        let brandedHeader = NSStackView(views: [logo, headerText])
+        appearancePicker.addItems(withTitles: ["System", "Light", "Dark"])
+        let savedAppearance = defaults.string(forKey: "appearance") ?? "System"
+        appearancePicker.selectItem(withTitle: ["System", "Light", "Dark"].contains(savedAppearance) ? savedAppearance : "System")
+        appearancePicker.target = self
+        appearancePicker.action = #selector(changeAppearance)
+        appearancePicker.setAccessibilityLabel("Appearance")
+        let appearanceLabel = NSTextField(labelWithString: "Appearance")
+        appearanceLabel.textColor = .secondaryLabelColor
+        let headerSpacer = NSView()
+        headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let brandedHeader = NSStackView(views: [logo, headerText, headerSpacer, appearanceLabel, appearancePicker])
         brandedHeader.orientation = .horizontal
         brandedHeader.alignment = .centerY
         brandedHeader.spacing = 12
+        changeAppearance()
         matteOption.setAccessibilityLabel("Black matte")
         let matteRow = NSStackView(views: [NSTextField(labelWithString: "Black matte"), matteOption])
         matteRow.orientation = .horizontal
@@ -362,6 +374,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
             columns.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            brandedHeader.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: right.widthAnchor),
             diagram.widthAnchor.constraint(equalTo: left.widthAnchor),
             advancedButton.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -422,6 +435,17 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             self.updatePreview()
         }
         updateControls()
+    }
+
+    @objc func changeAppearance() {
+        let choice = appearancePicker.titleOfSelectedItem ?? "System"
+        switch choice {
+        case "Light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "Dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+        defaults.set(choice, forKey: "appearance")
+        controls?.contentView?.needsDisplay = true
     }
 
     @objc func toggleAdvanced() {

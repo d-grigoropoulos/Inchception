@@ -122,7 +122,7 @@ pub(super) fn draw_row(lparam: LPARAM) -> bool {
         if item.CtlType != ODT_LISTBOX { return false; }
         let dc = item.hDC;
         let r = item.rcItem;
-        FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
+        FillRect(dc, &r, super::windows_theme::brush(COLOR_WINDOW));
         if item.itemID == u32::MAX { return true; }
         ROWS.with(|slot| {
             let Ok(rows) = slot.try_borrow() else { return; };
@@ -133,7 +133,7 @@ pub(super) fn draw_row(lparam: LPARAM) -> bool {
             if selected {
                 let inset = RECT { left: r.left + unit(2), top: r.top + unit(2), right: r.right - unit(2), bottom: r.bottom - unit(2) };
                 // Rounded selection preserves the OS accent and high-contrast palette.
-                let accent = GetSysColor(COLOR_HIGHLIGHT);
+                let accent = super::windows_theme::color(COLOR_HIGHLIGHT);
                 super::windows_appearance::rounded(dc, inset, unit(10), accent, accent);
             }
             let icon_size = unit(30);
@@ -143,7 +143,7 @@ pub(super) fn draw_row(lparam: LPARAM) -> bool {
                     icon_size, icon_size, 0, null_mut(), DI_NORMAL);
             }
             let old_mode = SetBkMode(dc, TRANSPARENT as i32);
-            let old_color = SetTextColor(dc, GetSysColor(if selected { COLOR_HIGHLIGHTTEXT } else { COLOR_WINDOWTEXT }));
+            let old_color = SetTextColor(dc, super::windows_theme::color(if selected { COLOR_HIGHLIGHTTEXT } else { COLOR_WINDOWTEXT }));
             let left = r.left + unit(48);
             let right = r.right - unit(8);
             let state_width = unit(100).min((right - left).max(0) / 2);
@@ -156,7 +156,7 @@ pub(super) fn draw_row(lparam: LPARAM) -> bool {
             if !old_font.is_null() { SelectObject(dc, old_font); }
             if !bold.is_null() { DeleteObject(bold); }
             let old_font = if font == 0 { null_mut() } else { SelectObject(dc, font as _) };
-            if !selected { SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT)); }
+            if !selected { SetTextColor(dc, super::windows_theme::color(COLOR_GRAYTEXT)); }
             draw_text(dc, row.state, state_line, DT_RIGHT);
             let second = RECT { left, top: r.top + h/2, right, bottom: r.bottom - unit(4) };
             draw_text(dc, &row.title, second, DT_LEFT);
@@ -169,7 +169,7 @@ pub(super) fn draw_row(lparam: LPARAM) -> bool {
             }
             if !selected {
                 let separator = RECT { left, top: r.bottom - 1, right, bottom: r.bottom };
-                FillRect(dc, &separator, GetSysColorBrush(COLOR_3DFACE));
+                FillRect(dc, &separator, super::windows_theme::brush(COLOR_3DFACE));
             }
         });
         true

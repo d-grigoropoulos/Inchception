@@ -441,3 +441,7 @@ User approved a neutral charcoal-to-black diagonal gradient instead of a teal ba
 ## 40. Interface polish following icon approval
 
 Add the current embedded icon to the Windows header and application bundle icon to the Mac header. Draw matte and virtual-maximize actions as state-aware switch rows on Windows while keeping native buttons, focus indicators, visible On/Off labels, and existing restoration and hotkey behavior. Round application selection using system highlight colors. Compact the status footer without losing multiline error feedback. Mac matte uses the native NSSwitch; its existing preference semantics remain unchanged. No backend changes, hosted builds, or full dark mode in this pass. Local verification pending.
+
+## 41. Application appearance and input refinements
+
+Continue user-requested Apple-inspired polish with a locally persisted System/Light/Dark selector on both platforms. Windows shares an application-only palette for custom drawing and text labels, uses the current user's AppsUseLightTheme registry setting for System mode, respects high contrast through SPI_GETHIGHCONTRAST, and requests a matching DWM caption when supported. Native dropdown/scrollbar chrome is retained to avoid unstable theming APIs. Increase native combo selection heights and pad/right-align custom pixel edits. Mac uses native NSAppearance. No window-management changes or hosted builds. Local compilation and visual acceptance pending.

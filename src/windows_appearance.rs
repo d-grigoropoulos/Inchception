@@ -40,9 +40,9 @@ pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect
         let mut ps = PAINTSTRUCT::default();
         let dc = BeginPaint(hwnd, &mut ps);
         if dc.is_null() { return; }
-        let paper = GetSysColor(COLOR_WINDOW);
-        let edge = GetSysColor(COLOR_3DFACE);
-        FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_3DFACE));
+        let paper = super::windows_theme::color(COLOR_WINDOW);
+        let edge = super::windows_theme::color(COLOR_3DFACE);
+        FillRect(dc, &ps.rcPaint, super::windows_theme::brush(COLOR_3DFACE));
         let status_y = if advanced { 725 } else { 610 };
         for bounds in [[12, 8, 820, 70], [12, 78, 380, 550], [392, 78, 820, 550],
                        [12, status_y, 820, status_y + 49]] {
@@ -59,7 +59,7 @@ pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect
             rounded(dc, scaled_rect([12, 610, 820, 714], dpi), (16 * dpi / 96).max(1), paper, edge);
         }
         let slot = scaled_rect([24, 230, 368, 355], dpi);
-        FillRect(dc, &slot, GetSysColorBrush(COLOR_WINDOW));
+        FillRect(dc, &slot, super::windows_theme::brush(COLOR_WINDOW));
         if let Some((host, region)) = geometry {
             let max_w = f64::from(slot.right - slot.left - 4);
             let max_h = f64::from(slot.bottom - slot.top - 4);
@@ -110,23 +110,23 @@ pub(super) fn draw_button(lparam: LPARAM, primary_id: usize, switches: [usize; 2
         let label = text(item.hwndItem);
         let primary = item.CtlID as usize == primary_id && label.starts_with("Enable");
         let is_switch = switches.contains(&(item.CtlID as usize));
-        let paper = GetSysColor(COLOR_WINDOW);
-        let ink = GetSysColor(COLOR_WINDOWTEXT);
-        let edge = GetSysColor(COLOR_3DSHADOW);
-        let highlight = GetSysColor(COLOR_HIGHLIGHT);
-        let highlight_text = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        let paper = super::windows_theme::color(COLOR_WINDOW);
+        let ink = super::windows_theme::color(COLOR_WINDOWTEXT);
+        let edge = super::windows_theme::color(COLOR_3DSHADOW);
+        let highlight = super::windows_theme::color(COLOR_HIGHLIGHT);
+        let highlight_text = super::windows_theme::color(COLOR_HIGHLIGHTTEXT);
         let (fill, border, foreground) = if disabled {
-            (GetSysColor(COLOR_3DFACE), edge, GetSysColor(COLOR_GRAYTEXT))
+            (super::windows_theme::color(COLOR_3DFACE), edge, super::windows_theme::color(COLOR_GRAYTEXT))
         } else if primary || pressed {
             (highlight, highlight, highlight_text)
         } else {
             (paper, edge, ink)
         };
-        FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
+        FillRect(dc, &r, super::windows_theme::brush(COLOR_WINDOW));
         let radius = ((r.bottom - r.top) / 3).max(4);
         if !is_switch { rounded(dc, r, radius, fill, border); }
         let old_bk = SetBkMode(dc, TRANSPARENT as i32);
-        let old_color = SetTextColor(dc, if is_switch { if disabled { GetSysColor(COLOR_GRAYTEXT) } else { ink } } else { foreground });
+        let old_color = SetTextColor(dc, if is_switch { if disabled { super::windows_theme::color(COLOR_GRAYTEXT) } else { ink } } else { foreground });
         let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0);
         let old_font = if font == 0 { null_mut() } else { SelectObject(dc, font as _) };
         let mut bounds = r;
@@ -141,8 +141,8 @@ pub(super) fn draw_button(lparam: LPARAM, primary_id: usize, switches: [usize; 2
             let right = r.right - 4;
             let top = r.top + (h - track_h) / 2;
             let track = RECT { left: right - track_w, top, right, bottom: top + track_h };
-            let track_color = if disabled { GetSysColor(COLOR_3DFACE) }
-                else if on { highlight } else { GetSysColor(COLOR_3DSHADOW) };
+            let track_color = if disabled { super::windows_theme::color(COLOR_3DFACE) }
+                else if on { highlight } else { super::windows_theme::color(COLOR_3DSHADOW) };
             rounded(dc, track, track_h, track_color, track_color);
             let inset = (track_h / 8).max(2);
             let knob = (track_h - inset * 2).max(1);
