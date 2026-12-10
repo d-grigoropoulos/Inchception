@@ -1,13 +1,20 @@
 //! Windows-only UI and window fit/restore adapter.
 //! All HWNDs are opaque OS handles. Calls run on the GUI thread.
-use inchception::geometry::{Rect, centered_region};
+use inchception::geometry::{
+    FrameInsets, Rect, calibrated_diagonal, centered_region, physical_dimensions,
+};
+#[path = "windows_monitor.rs"]
+mod windows_monitor;
+use windows_monitor::Display;
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::{
-    COLOR_WINDOW, DEFAULT_GUI_FONT, GetMonitorInfoW, GetStockObject, GetSysColorBrush,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, GetSysColorBrush, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
@@ -19,6 +26,11 @@ const PICK: usize = 100;
 const PREVIEW: usize = 101;
 const FIT: usize = 102;
 const RESTORE: usize = 103;
+const DETECT: usize = 104;
+const RULER: usize = 105;
+const CALIBRATE: usize = 106;
+// Win32 STATIC control style SS_BLACKRECT.
+const BLACK_RECT: u32 = 4;
 const TIMER: usize = 1;
 
 thread_local! {
@@ -52,6 +64,42 @@ fn outer_rect(hwnd: HWND) -> Result<RECT, String> {
         return Err(last_error("Cannot read window bounds"));
     }
     Ok(rect)
+}
+
+fn visible_rect(hwnd: HWND) -> Result<RECT, String> {
+    let mut rect = RECT::default();
+    // SAFETY: rect is writable for exactly the requested size.
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&raw mut rect).cast(),
+            size_of::<RECT>() as u32,
+        )
+    };
+    if result < 0 || rect.right <= rect.left || rect.bottom <= rect.top {
+        return Err("Cannot verify the visible window frame.".into());
+    }
+    Ok(rect)
+}
+
+fn frame_insets(hwnd: HWND) -> Result<FrameInsets, String> {
+    let outer = outer_rect(hwnd)?;
+    let visible = visible_rect(hwnd)?;
+    let offset = |a: i32, b: i32| {
+        let value = i64::from(a) - i64::from(b);
+        if (-256..=256).contains(&value) {
+            Ok(value as i32)
+        } else {
+            Err("Unusual frame borders; refusing to resize.".to_owned())
+        }
+    };
+    Ok(FrameInsets {
+        left: offset(visible.left, outer.left)?,
+        top: offset(visible.top, outer.top)?,
+        right: offset(outer.right, visible.right)?,
+        bottom: offset(outer.bottom, visible.bottom)?,
+    })
 }
 
 fn normal_window(hwnd: HWND) -> bool {
@@ -139,38 +187,18 @@ impl Target {
         }
     }
 
-    fn region(&self, physical: f64, target: f64) -> Result<Rect, String> {
+    fn display(&self) -> Result<Display, String> {
         if !self.valid() || !normal_window(self.hwnd) {
             return Err("Target closed or is no longer a normal resizable window.".into());
         }
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: monitor handle is obtained from the validated target; info is writable.
-        unsafe {
-            let monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
-            if monitor.is_null() || GetMonitorInfoW(monitor, &mut info) == 0 {
-                return Err(last_error("Cannot read target monitor"));
-            }
-        }
-        let bounds = info.rcMonitor;
-        let width = u32::try_from(i64::from(bounds.right) - i64::from(bounds.left))
-            .map_err(|_| "Invalid monitor width")?;
-        let height = u32::try_from(i64::from(bounds.bottom) - i64::from(bounds.top))
-            .map_err(|_| "Invalid monitor height")?;
-        let region = centered_region(
-            Rect {
-                x: bounds.left,
-                y: bounds.top,
-                width,
-                height,
-            },
-            physical,
-            target,
-        )
-        .map_err(|e| e.to_string())?;
-        let work = info.rcWork;
+        Display::of(self.hwnd)
+    }
+
+    fn region(&self, physical: f64, target: f64) -> Result<Rect, String> {
+        let display = self.display()?;
+        let region = centered_region(display.bounds, physical, target)
+            .map_err(|e| e.to_string())?;
+        let work = display.work;
         if region.x < work.left
             || region.y < work.top
             || i64::from(region.x) + i64::from(region.width) > i64::from(work.right)
@@ -183,12 +211,15 @@ impl Target {
         Ok(region)
     }
 
-    fn fit(&mut self, region: Rect) -> Result<String, String> {
+    fn fit(&mut self, region: Rect, ppi: f64) -> Result<String, String> {
         if !self.valid() || !normal_window(self.hwnd) {
             return Err("Target is no longer a normal resizable window.".into());
         }
-        let width = i32::try_from(region.width).map_err(|_| "Width is out of range")?;
-        let height = i32::try_from(region.height).map_err(|_| "Height is out of range")?;
+        let outer = frame_insets(self.hwnd)?
+            .outer_for(region)
+            .ok_or("Compensated frame is outside coordinate range.")?;
+        let width = i32::try_from(outer.width).map_err(|_| "Width is out of range")?;
+        let height = i32::try_from(outer.height).map_err(|_| "Height is out of range")?;
         if self.original.is_none() {
             let mut placement = WINDOWPLACEMENT {
                 length: size_of::<WINDOWPLACEMENT>() as u32,
@@ -205,8 +236,8 @@ impl Target {
             SetWindowPos(
                 self.hwnd,
                 null_mut(),
-                region.x,
-                region.y,
+                outer.x,
+                outer.y,
                 width,
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
@@ -217,22 +248,20 @@ impl Target {
                 "Resize failed; original placement remains saved",
             ));
         }
-        let actual = outer_rect(self.hwnd)?;
-        if actual.left != region.x
-            || actual.top != region.y
-            || i64::from(actual.right) - i64::from(actual.left) != i64::from(width)
-            || i64::from(actual.bottom) - i64::from(actual.top) != i64::from(height)
-        {
-            return Ok(format!(
-                "Window adjusted the requested bounds: {} x {} at ({}, {}). Restore is available.",
-                i64::from(actual.right) - i64::from(actual.left),
-                i64::from(actual.bottom) - i64::from(actual.top),
-                actual.left,
-                actual.top
-            ));
-        }
+        let actual = visible_rect(self.hwnd)?;
+        let aw = u32::try_from(i64::from(actual.right) - i64::from(actual.left))
+            .map_err(|_| "Invalid actual width")?;
+        let ah = u32::try_from(i64::from(actual.bottom) - i64::from(actual.top))
+            .map_err(|_| "Invalid actual height")?;
+        let (cm_w, cm_h, inches) = physical_dimensions(aw, ah, ppi)
+            .ok_or("Cannot calculate actual physical size.")?;
+        let match_bounds = (i64::from(actual.left) - i64::from(region.x)).abs() <= 2
+            && (i64::from(actual.top) - i64::from(region.y)).abs() <= 2
+            && aw.abs_diff(region.width) <= 2
+            && ah.abs_diff(region.height) <= 2;
+        let result = if match_bounds { "Fitted" } else { "Window adjusted bounds" };
         Ok(format!(
-            "Fitted {width} x {height} px. Restore is available."
+            "{result}: {aw} x {ah} px; {cm_w:.2} x {cm_h:.2} cm; {inches:.2} in estimated. Restore available."
         ))
     }
 
@@ -264,12 +293,25 @@ impl Drop for Target {
     }
 }
 
+struct Ruler {
+    monitor: HMONITOR,
+    bounds: Rect,
+    interface: Option<String>,
+    pixels: u32,
+}
+
 struct App {
     host: HWND,
     physical: HWND,
     desired: HWND,
     selected: HWND,
     status: HWND,
+    source: HWND,
+    bar: HWND,
+    ruler_label: HWND,
+    measurement: HWND,
+    ruler: Option<Ruler>,
+    scale: i32,
     target: Option<Target>,
     picking: bool,
 }
@@ -279,11 +321,19 @@ impl App {
         set_text(self.status, value);
     }
 
-    fn region(&self) -> Result<Rect, String> {
-        let physical = text(self.physical)
+    fn physical_inches(&self) -> Result<f64, String> {
+        text(self.physical)
             .trim()
             .parse::<f64>()
-            .map_err(|_| "Enter a valid physical diagonal.")?;
+            .map_err(|_| "Enter a valid physical diagonal.".into())
+    }
+
+    fn display(&self) -> Result<Display, String> {
+        self.target.as_ref().ok_or("Select a window first.")?.display()
+    }
+
+    fn region(&self) -> Result<Rect, String> {
+        let physical = self.physical_inches()?;
         let desired = text(self.desired)
             .trim()
             .parse::<f64>()
@@ -292,6 +342,103 @@ impl App {
             .as_ref()
             .ok_or("Select a window first.")?
             .region(physical, desired)
+    }
+
+    fn clear_ruler(&mut self) {
+        self.ruler = None;
+        // SAFETY: bar is our own child window.
+        unsafe { ShowWindow(self.bar, SW_HIDE) };
+        set_text(self.ruler_label, "Show ruler on target monitor.");
+    }
+
+    fn show_ruler(&mut self) -> Result<String, String> {
+        self.clear_ruler();
+        let display = self.display()?;
+        let ppi = display.ppi(self.physical_inches()?)?;
+        // SAFETY: monitor handle queries and client rect use valid GUI handles/storage.
+        unsafe {
+            if MonitorFromWindow(self.host, MONITOR_DEFAULTTONEAREST) != display.handle {
+                return Err("Move Inchception onto the target monitor first.".into());
+            }
+            let mut client = RECT::default();
+            if GetClientRect(self.host, &mut client) == 0 {
+                return Err(last_error("Cannot read ruler space"));
+            }
+            let margin = 16 * self.scale / 96;
+            let available = (client.right - 2 * margin).min(display.bounds.width as i32);
+            if available < 20 {
+                return Err("Not enough space to draw a ruler.".into());
+            }
+            let pixels = (ppi * 10.0 / 2.54).round().clamp(20.0, f64::from(available)) as i32;
+            if SetWindowPos(
+                self.bar,
+                null_mut(),
+                margin,
+                338 * self.scale / 96,
+                pixels,
+                (5 * self.scale / 96).max(3),
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) == 0
+            {
+                return Err(last_error("Cannot draw ruler"));
+            }
+            let bar = outer_rect(self.bar)?;
+            let right = i64::from(display.bounds.x) + i64::from(display.bounds.width);
+            let bottom = i64::from(display.bounds.y) + i64::from(display.bounds.height);
+            if bar.left < display.bounds.x || bar.top < display.bounds.y
+                || i64::from(bar.right) > right || i64::from(bar.bottom) > bottom
+            {
+                self.clear_ruler();
+                return Err("Move Inchception fully onto the target monitor.".into());
+            }
+            let actual = u32::try_from(i64::from(bar.right) - i64::from(bar.left))
+                .map_err(|_| "Invalid ruler width")?;
+            self.ruler = Some(Ruler {
+                monitor: display.handle,
+                bounds: display.bounds,
+                interface: display.interface,
+                pixels: actual,
+            });
+            let expected = f64::from(actual) * 2.54 / ppi;
+            set_text(self.ruler_label, &format!(
+                "Reference: {actual} px; expected {expected:.2} cm. Measure black bar."
+            ));
+        }
+        Ok("Measure the bar end to end; enter actual cm and click Calibrate.".into())
+    }
+
+    fn calibrate(&mut self) -> Result<String, String> {
+        let display = self.display()?;
+        let ruler = self.ruler.as_ref().ok_or("Click Show ruler first.")?;
+        let bar = outer_rect(self.bar)?;
+        // SAFETY: monitor handle queries do not dereference Rust pointers.
+        let bar_monitor = unsafe { MonitorFromWindow(self.bar, MONITOR_DEFAULTTONEAREST) };
+        if ruler.monitor != display.handle
+            || ruler.bounds != display.bounds
+            || ruler.interface != display.interface
+            || bar_monitor != display.handle
+            || bar.left < display.bounds.x
+            || bar.top < display.bounds.y
+            || i64::from(bar.right) > i64::from(display.bounds.x) + i64::from(display.bounds.width)
+            || i64::from(bar.bottom) > i64::from(display.bounds.y) + i64::from(display.bounds.height)
+            || i64::from(bar.right) - i64::from(bar.left) != i64::from(ruler.pixels)
+        {
+            self.clear_ruler();
+            return Err("Monitor or ruler changed. Show the ruler again.".into());
+        }
+        let cm = text(self.measurement).trim().parse::<f64>()
+            .map_err(|_| "Enter the measured length in centimetres.")?;
+        let inches = calibrated_diagonal(display.bounds, ruler.pixels, cm)
+            .ok_or("Invalid calibration measurement.")?;
+        set_text(self.physical, &format!("{inches:.6}"));
+        let saved = display.save(inches);
+        set_text(self.source, "Size source: ruler measurement (square pixels assumed)");
+        self.clear_ruler();
+        let ppi = display.ppi(inches)?;
+        match saved {
+            Ok(()) => Ok(format!("Calibrated: {inches:.3} in, {ppi:.2} PPI. Saved for this monitor and resolution.")),
+            Err(error) => Ok(format!("Calibrated: {inches:.3} in, {ppi:.2} PPI. Session only: {error}")),
+        }
     }
 
     fn action(&mut self, id: usize) -> Result<String, String> {
@@ -304,6 +451,8 @@ impl App {
                     return Err("Restore the fitted window before selecting another.".into());
                 }
                 self.target = None;
+                self.clear_ruler();
+                set_text(self.source, "Size source: enter/verify physical diagonal");
                 set_text(self.selected, "No target selected");
                 // SAFETY: timer is tied to our live GUI window and handled on its thread.
                 if unsafe { SetTimer(self.host, TIMER, 3000, None) } == 0 {
@@ -314,15 +463,30 @@ impl App {
             }
             PREVIEW => {
                 let r = self.region()?;
+                let ppi = self.display()?.ppi(self.physical_inches()?)?;
+                let (cm_w, cm_h, diagonal) = physical_dimensions(r.width, r.height, ppi)
+                    .ok_or("Cannot calculate physical dimensions.")?;
                 Ok(format!(
-                    "Preview: {} x {} px at ({}, {}).",
-                    r.width, r.height, r.x, r.y
+                    "Preview: {} x {} px at ({}, {}). {:.2} x {:.2} cm; {:.2} in; {:.2} PPI (estimated).",
+                    r.width, r.height, r.x, r.y, cm_w, cm_h, diagonal, ppi
                 ))
             }
             FIT => {
                 let r = self.region()?;
-                self.target.as_mut().ok_or("Select a window first.")?.fit(r)
+                let ppi = self.display()?.ppi(self.physical_inches()?)?;
+                self.target.as_mut().ok_or("Select a window first.")?.fit(r, ppi)
             }
+            DETECT => {
+                let display = self.display()?;
+                let inches = display.reported_inches()
+                    .ok_or("EDID size unavailable. Enter the size or use the ruler.")?;
+                set_text(self.physical, &format!("{inches:.6}"));
+                set_text(self.source, "Size source: EDID estimate; verify using ruler");
+                self.clear_ruler();
+                self.action(PREVIEW)
+            }
+            RULER => self.show_ruler(),
+            CALIBRATE => self.calibrate(),
             RESTORE => self.target.as_mut().ok_or("No target selected.")?.restore(),
             _ => Ok("".into()),
         }
@@ -332,6 +496,13 @@ impl App {
         self.picking = false;
         let target = Target::capture(self.host)?;
         set_text(self.selected, &format!("Target: {}", text(target.hwnd)));
+        let display = target.display()?;
+        if let Some(inches) = display.load() {
+            set_text(self.physical, &format!("{inches:.6}"));
+            set_text(self.source, "Size source: saved ruler calibration (editable)");
+        } else {
+            set_text(self.source, "Size source: manual; Detect EDID or use ruler");
+        }
         self.target = Some(target);
         self.action(PREVIEW)
     }
@@ -363,7 +534,7 @@ unsafe extern "system" fn window_proc(
     match message {
         WM_COMMAND => {
             let id = wparam & 0xffff;
-            if matches!(id, PICK | PREVIEW | FIT | RESTORE) && wparam >> 16 == 0 {
+            if matches!(id, PICK | PREVIEW | FIT | RESTORE | DETECT | RULER | CALIBRATE) && wparam >> 16 == 0 {
                 APP.with(|slot| {
                     if let Ok(mut slot) = slot.try_borrow_mut() {
                         if let Some(app) = slot.as_mut() {
@@ -484,8 +655,8 @@ pub fn run() -> Result<(), String> {
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            500 * scale / 96,
-            355 * scale / 96,
+            600 * scale / 96,
+            525 * scale / 96,
             null_mut(),
             null_mut(),
             instance,
@@ -552,8 +723,17 @@ pub fn run() -> Result<(), String> {
             "Enter sizes, then select a normal application window.",
             0,
             0,
-            (16, 232, 430, 66),
+            (16, 232, 550, 65),
         )?;
+        let source = add("STATIC", "Size source: manual", 0, 0, (16, 294, 550, 22))?;
+        let ruler_label = add("STATIC", "Show ruler on target monitor.", 0, 0, (16, 316, 550, 22))?;
+        let bar = add("STATIC", "", 0, BLACK_RECT, (16, 338, 1, 5))?;
+        ShowWindow(bar, SW_HIDE);
+        add("BUTTON", "Detect EDID size", DETECT, WS_TABSTOP, (16, 357, 160, 30))?;
+        add("BUTTON", "Show ruler", RULER, WS_TABSTOP, (186, 357, 140, 30))?;
+        add("STATIC", "Measured cm:", 0, 0, (16, 401, 116, 24))?;
+        let measurement = add("EDIT", "", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (138, 397, 100, 26))?;
+        add("BUTTON", "Calibrate", CALIBRATE, WS_TABSTOP, (248, 395, 170, 30))?;
         APP.with(|slot| {
             *slot.borrow_mut() = Some(App {
                 host,
@@ -561,6 +741,12 @@ pub fn run() -> Result<(), String> {
                 desired,
                 selected,
                 status,
+                source,
+                bar,
+                ruler_label,
+                measurement,
+                ruler: None,
+                scale,
                 target: None,
                 picking: false,
             });

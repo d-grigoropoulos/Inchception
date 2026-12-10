@@ -66,3 +66,98 @@ pub fn centered_region(host: Rect, physical: f64, target: f64) -> Result<Rect, G
         height,
     })
 }
+
+
+/// Convert a measured horizontal pixel span into the host diagonal in inches.
+/// Assumes square physical pixels and uniform scaling across the active panel.
+pub fn calibrated_diagonal(host: Rect, pixels: u32, measured_cm: f64) -> Option<f64> {
+    if host.width == 0
+        || host.height == 0
+        || pixels == 0
+        || pixels > host.width
+        || !measured_cm.is_finite()
+        || measured_cm <= 0.0
+    {
+        return None;
+    }
+    let diagonal = f64::from(host.width).hypot(f64::from(host.height))
+        * measured_cm
+        / (f64::from(pixels) * 2.54);
+    (1.0..=300.0).contains(&diagonal).then_some(diagonal)
+}
+
+/// Physical diagonal reported by a valid EDID base block.
+/// Prefer the first detailed timing's millimetre dimensions when available.
+pub fn edid_diagonal(edid: &[u8]) -> Option<f64> {
+    let block = edid.get(..128)?;
+    if block[..8] != [0, 255, 255, 255, 255, 255, 255, 0]
+        || block.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte)) != 0
+    {
+        return None;
+    }
+    for timing in block[54..126].chunks_exact(18) {
+        if timing[0] == 0 && timing[1] == 0 {
+            continue;
+        }
+        let width = u16::from(timing[12]) | (u16::from(timing[14] & 0xf0) << 4);
+        let height = u16::from(timing[13]) | (u16::from(timing[14] & 0x0f) << 8);
+        if width > 0 && height > 0 {
+            let inches = f64::from(width).hypot(f64::from(height)) / 25.4;
+            if (1.0..=300.0).contains(&inches) {
+                return Some(inches);
+            }
+        }
+    }
+    if block[21] == 0 || block[22] == 0 {
+        return None;
+    }
+    let inches = f64::from(block[21]).hypot(f64::from(block[22])) / 2.54;
+    (1.0..=300.0).contains(&inches).then_some(inches)
+}
+
+/// Convert native desktop pixels to physical centimetres using the host PPI.
+pub fn physical_dimensions(width: u32, height: u32, ppi: f64) -> Option<(f64, f64, f64)> {
+    if width == 0 || height == 0 || !ppi.is_finite() || ppi <= 0.0 {
+        return None;
+    }
+    let width_cm = f64::from(width) * 2.54 / ppi;
+    let height_cm = f64::from(height) * 2.54 / ppi;
+    let diagonal = width_cm.hypot(height_cm) / 2.54;
+    if !diagonal.is_finite() {
+        return None;
+    }
+    Some((width_cm, height_cm, diagonal))
+}
+
+/// Insets from a Win32 outer rectangle to the visible DWM frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameInsets {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl FrameInsets {
+    /// Expand a desired visible rectangle into the outer rectangle passed to Win32.
+    pub fn outer_for(self, visible: Rect) -> Option<Rect> {
+        if visible.width == 0 || visible.height == 0 {
+            return None;
+        }
+        let left = i64::from(visible.x) - i64::from(self.left);
+        let top = i64::from(visible.y) - i64::from(self.top);
+        let width = i64::from(visible.width) + i64::from(self.left) + i64::from(self.right);
+        let height = i64::from(visible.height) + i64::from(self.top) + i64::from(self.bottom);
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        i32::try_from(left + width).ok()?;
+        i32::try_from(top + height).ok()?;
+        Some(Rect {
+            x: i32::try_from(left).ok()?,
+            y: i32::try_from(top).ok()?,
+            width: u32::try_from(width).ok()?,
+            height: u32::try_from(height).ok()?,
+        })
+    }
+}

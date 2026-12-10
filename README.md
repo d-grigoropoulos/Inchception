@@ -77,3 +77,17 @@ cargo test --locked
 ```
 
 See [AGENTS.md](AGENTS.md) for contributor and coding-agent guidance. This is a personal project; no distribution license has been selected.
+
+## Physical calibration and accuracy
+
+Select a target on your monitor first. **Detect EDID size** tries to read the monitor's reported active dimensions. EDID is an estimate, may be rounded or incorrect, and may not be available on mirrored or virtual displays. Enter the size manually if detection fails.
+
+For more accurate calibration:
+
+1. Move Inchception onto the same physical monitor as the selected target.
+2. Click **Show ruler**. The black bar is intended to be 10 cm, or shorter if it cannot fit in the settings window.
+3. Measure the black bar end to end with a physical ruler; enter the actual length in centimetres (e.g. 9.83) and click **Calibrate**.
+4. The physical monitor diagonal is recalculated from measured pixels. The calibration is saved locally under `%LOCALAPPDATA%\Inchception\calibration` when the monitor identity is unambiguous. Selecting that monitor at the same resolution loads it again; otherwise re-enter or recalibrate.
+5. Click **Preview**, then **Fit window**. The app reports predicted and observed visible-frame dimensions in pixels, centimetres and inches. These are estimates based on the entered or calibrated physical size, not direct physical measurements.
+
+The app now compensates for invisible Win32 borders using DWM extended frame bounds and checks the resulting visible rectangle. Some windows may adjust their bounds, and the result depends on accurate calibration, native mapping and square pixels. Recalibrate after changing display mode, TV overscan, or scaling behavior. The ruler itself is not a traceable measuring instrument; use a real ruler. Manual input remains available.
