@@ -60,7 +60,7 @@ Run the geometry CLI directly:
 
 1. Open a normal resizable application, such as Notepad. Restore it from maximized mode first.
 2. In Inchception, enter the physical monitor diagonal and desired diagonal in inches.
-3. Click **Select window (3 sec)**, then click the target window within three seconds. Return to Inchception and check the preview.
+3. Choose the application's window title in the dropdown and click **Select**. Click **Refresh** if a window was opened after Inchception started. Check the preview.
 4. Click **Fit window**. Click **Restore** to undo; closing Inchception attempts restoration. Choose a smaller size if the centered region overlaps the taskbar.
 
 The preview uses the target window's monitor and native desktop pixels. M1 compensates for invisible Win32 borders using the visible DWM frame. This version can optionally hide unused pixels with cinematic matte; it does not force fullscreen or maximized windows, change resolution, or manage multiple windows.
@@ -137,3 +137,7 @@ The launcher is a local development helper, not a background service, installer,
 4. Click **Restore** to undo the window resize separately.
 
 Matte is opt-in and never starts automatically. Enabling it requires registering the emergency hotkey; if registration fails (another application may use it), no overlays are displayed. The strips are non-activating and click-through, not cursor confinement. The app removes matte on display/settings changes or if the fitted target no longer matches the workspace (checked once per second). Closing Inchception removes the strips; Restore removes them as well. If the process terminates, Windows destroys its windows. Other monitors are not intentionally masked. Exclusive fullscreen and other topmost windows can interfere. Matte may obscure the taskbar visually while active; use the emergency shortcut. Long periods of uneven panel use may contribute to uneven OLED wear. No display resolution changes or pixel resampling.
+
+### Window selection
+
+The dropdown lists visible, titled, non-minimized, non-maximized resizable windows on startup and when Refresh is clicked. If a window is missing, restore it down using its title-bar button, then refresh. Select validates the window again before creating a target; no countdown or focus switch is required. Restore any previously fitted window before choosing another. Elevated, hidden and non-resizable windows remain unsupported.

@@ -37,7 +37,7 @@ const MATTE_OFF: usize = 108;
 const MATTE_TIMER: usize = 2;
 // Win32 STATIC control style SS_BLACKRECT.
 const BLACK_RECT: u32 = 4;
-const TIMER: usize = 1;
+const REFRESH: usize = 109;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -141,10 +141,9 @@ struct Target {
 }
 
 impl Target {
-    fn capture(owner: HWND) -> Result<Self, String> {
+    fn capture(owner: HWND, hwnd: HWND) -> Result<Self, String> {
         // SAFETY: Win32 validates handles; buffers below are initialized and correctly sized.
         unsafe {
-            let hwnd = GetForegroundWindow();
             let mut process = 0;
             let thread = GetWindowThreadProcessId(hwnd, &mut process);
             if !normal_window(hwnd)
@@ -312,6 +311,58 @@ impl Drop for Target {
     }
 }
 
+struct WindowChoice {
+    hwnd: HWND,
+    process: u32,
+    thread: u32,
+    title: String,
+}
+
+unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> i32 {
+    // SAFETY: EnumWindows runs synchronously on this GUI thread; data points
+    // to the live vector passed by window_choices, and no reference escapes.
+    unsafe {
+        if normal_window(hwnd) && hwnd != GetShellWindow() {
+            let mut process = 0;
+            let thread = GetWindowThreadProcessId(hwnd, &mut process);
+            let mut cloaked = 0u32;
+            if process != std::process::id()
+                && thread != 0
+                && DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAKED as u32,
+                    (&raw mut cloaked).cast(),
+                    size_of::<u32>() as u32,
+                ) >= 0
+                && cloaked == 0
+            {
+                let title = text(hwnd);
+                if !title.trim().is_empty() {
+                    let choices = &mut *(data as *mut Vec<WindowChoice>);
+                    choices.push(WindowChoice {
+                        hwnd,
+                        process,
+                        thread,
+                        title,
+                    });
+                }
+            }
+        }
+    }
+    1
+}
+
+fn window_choices() -> Result<Vec<WindowChoice>, String> {
+    let mut choices = Vec::new();
+    // SAFETY: EnumWindows calls collect_window synchronously with a pointer
+    // to this live vector and does not retain it.
+    if unsafe { EnumWindows(Some(collect_window), (&raw mut choices) as LPARAM) } == 0 {
+        return Err(last_error("Cannot list open windows"));
+    }
+    choices.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    Ok(choices)
+}
+
 struct Ruler {
     monitor: HMONITOR,
     bounds: Rect,
@@ -333,7 +384,8 @@ struct App {
     matte: Option<Matte>,
     scale: i32,
     target: Option<Target>,
-    picking: bool,
+    window_list: HWND,
+    choices: Vec<WindowChoice>,
 }
 
 impl App {
@@ -541,25 +593,9 @@ impl App {
         if self.matte.is_some() && id != RESTORE {
             return Err("Disable matte with Ctrl+Alt+M before changing settings.".into());
         }
-        if self.picking {
-            return Err("Selection pending. Click your target window now.".into());
-        }
         match id {
-            PICK => {
-                if self.target.as_ref().is_some_and(|t| t.original.is_some()) {
-                    return Err("Restore the fitted window before selecting another.".into());
-                }
-                self.target = None;
-                self.clear_ruler();
-                set_text(self.source, "Size source: enter/verify physical diagonal");
-                set_text(self.selected, "No target selected");
-                // SAFETY: timer is tied to our live GUI window and handled on its thread.
-                if unsafe { SetTimer(self.host, TIMER, 3000, None) } == 0 {
-                    return Err(last_error("Cannot start selection timer"));
-                }
-                self.picking = true;
-                Ok("Click the target application within 3 seconds.".into())
-            }
+            REFRESH => self.refresh_windows(),
+            PICK => self.select_window(),
             PREVIEW => {
                 let r = self.region()?;
                 let ppi = self.display()?.ppi(self.physical_inches()?)?;
@@ -602,11 +638,63 @@ impl App {
         }
     }
 
-    fn capture(&mut self) -> Result<String, String> {
-        self.picking = false;
-        let target = Target::capture(self.host)?;
-        set_text(self.selected, &format!("Target: {}", text(target.hwnd)));
+    fn refresh_windows(&mut self) -> Result<String, String> {
+        let choices = window_choices()?;
+        // SAFETY: the combobox belongs to this GUI thread. CB_ADDSTRING copies
+        // each NUL-terminated string before returning.
+        unsafe {
+            SendMessageW(self.window_list, CB_RESETCONTENT, 0, 0);
+        }
+        self.choices.clear();
+        for choice in choices {
+            let label = wide(&format!("{} [PID {}]", choice.title, choice.process));
+            let index = unsafe {
+                SendMessageW(self.window_list, CB_ADDSTRING, 0, label.as_ptr() as LPARAM)
+            };
+            if index < 0 {
+                return Err("Cannot populate window list. Click Refresh.".into());
+            }
+            self.choices.push(choice);
+        }
+        if self.choices.is_empty() {
+            return Ok(
+                "No eligible windows. Open an app, restore it down from maximized, then Refresh."
+                    .into(),
+            );
+        }
+        // SAFETY: index zero exists in our unsorted combobox.
+        unsafe { SendMessageW(self.window_list, CB_SETCURSEL, 0, 0) };
+        Ok(format!(
+            "{} eligible windows. Choose one from the list and click Select.",
+            self.choices.len()
+        ))
+    }
+
+    fn select_window(&mut self) -> Result<String, String> {
+        if self.target.as_ref().is_some_and(|t| t.original.is_some()) {
+            return Err("Restore the fitted window before selecting another.".into());
+        }
+        // SAFETY: this is our own live combobox; CB_GETCURSEL returns an index.
+        let index = unsafe { SendMessageW(self.window_list, CB_GETCURSEL, 0, 0) };
+        let choice = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.choices.get(i))
+            .ok_or("Choose a window from the list first.")?;
+        let hwnd = choice.hwnd;
+        let mut process = 0;
+        // SAFETY: process is writable and HWND is opaque; revalidate before capture.
+        let thread = unsafe { GetWindowThreadProcessId(hwnd, &mut process) };
+        if thread != choice.thread || process != choice.process || text(hwnd) != choice.title {
+            return Err("Window changed since refresh. Click Refresh and select again.".into());
+        }
+        // Drop the previous marker before capturing a new one, including reselecting
+        // the same HWND; otherwise Drop could remove the new target's marker.
+        self.target = None;
+        self.clear_ruler();
+        set_text(self.selected, "No target selected");
+        let target = Target::capture(self.host, hwnd)?;
         let display = target.display()?;
+        set_text(self.selected, &format!("Target: {}", text(target.hwnd)));
         if let Some(inches) = display.load() {
             set_text(self.physical, &format!("{inches:.6}"));
             set_text(
@@ -650,7 +738,7 @@ unsafe extern "system" fn window_proc(
             let id = wparam & 0xffff;
             if matches!(
                 id,
-                PICK | PREVIEW | FIT | RESTORE | DETECT | RULER | CALIBRATE | MATTE_ON | MATTE_OFF
+                PICK | PREVIEW | FIT | RESTORE | DETECT | RULER | CALIBRATE | MATTE_ON | MATTE_OFF | REFRESH
             ) && wparam >> 16 == 0
             {
                 APP.with(|slot| {
@@ -663,19 +751,6 @@ unsafe extern "system" fn window_proc(
                 });
                 return 0;
             }
-        }
-        WM_TIMER if wparam == TIMER => {
-            // SAFETY: the timer belongs to the message recipient.
-            unsafe { KillTimer(hwnd, TIMER) };
-            APP.with(|slot| {
-                if let Ok(mut slot) = slot.try_borrow_mut() {
-                    if let Some(app) = slot.as_mut() {
-                        let result = app.capture();
-                        app.message(&result.unwrap_or_else(|e| e));
-                    }
-                }
-            });
-            return 0;
         }
         WM_HOTKEY if wparam == windows_matte::HOTKEY as usize => {
             APP.with(|slot| {
@@ -846,19 +921,33 @@ pub fn run() -> Result<(), String> {
             WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32,
             (310, 56, 110, 26),
         )?;
+        let window_list = add(
+            "COMBOBOX",
+            "",
+            0,
+            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32,
+            (16, 100, 300, 240),
+        )?;
         add(
             "BUTTON",
-            "Select window (3 sec)",
+            "Refresh",
+            REFRESH,
+            WS_TABSTOP,
+            (326, 100, 105, 30),
+        )?;
+        add(
+            "BUTTON",
+            "Select",
             PICK,
             WS_TABSTOP,
-            (16, 100, 210, 34),
+            (441, 100, 105, 30),
         )?;
         add(
             "BUTTON",
             "Preview",
             PREVIEW,
             WS_TABSTOP,
-            (238, 100, 182, 34),
+            (435, 184, 110, 34),
         )?;
         let selected = add("STATIC", "No target selected", 0, 0, (16, 146, 430, 28))?;
         add("BUTTON", "Fit window", FIT, WS_TABSTOP, (16, 184, 210, 34))?;
@@ -951,8 +1040,13 @@ pub fn run() -> Result<(), String> {
                 matte: None,
                 scale,
                 target: None,
-                picking: false,
+                window_list,
+                choices: Vec::new(),
             });
+            if let Some(app) = slot.borrow_mut().as_mut() {
+                let result = app.refresh_windows();
+                app.message(&result.unwrap_or_else(|e| e));
+            }
         });
         ShowWindow(host, SW_SHOW);
         let mut msg = MSG::default();
