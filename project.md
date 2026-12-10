@@ -377,3 +377,7 @@ Give the window picker enumeration vector an explicit Vec<WindowChoice> type: th
 ## 24. Local verification baseline
 
 For the implementation through commit `be444d2`, the user reported passing local Windows checks for window dropdown selection, resizing, black matte, emergency keyboard shortcut and original window restoration. The initial checklist also marked virtual maximize as passed, but the user subsequently asked what it meant; treat that test as unconfirmed until explicitly retested. These are user-reported smoke tests, not evidence of full platform compatibility, calibration accuracy, or successful execution of every Cargo quality check. All verification remains local-only.
+
+## 25. Virtual maximize reliability correction
+
+User reported that virtual maximize worked initially but later failed. Review identified plausible causes, not a confirmed diagnosis: the original two-second repeat guard disabled the session after a second maximize, and immediate frame validation could reject a still-settling DWM frame. Replace this with explicit Ready/Restoring/Settling phases, later frame confirmation, one bounded refit retry, and a rolling cap of eight restore requests per ten seconds. Suspend on minimize; check actual monitor/work-area geometry on settings changes rather than canceling on unrelated notifications. Keep a visible confirmed-refit counter and persistent stopped reason. The five earlier smoke tests remain user-reported; virtual maximize is intermittent and requires repeat local testing. No hosted builds or tests.

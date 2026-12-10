@@ -17,8 +17,8 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    COLOR_WINDOW, DEFAULT_GUI_FONT, GetStockObject, GetSysColorBrush, HMONITOR,
-    MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
+    COLOR_WINDOW, DEFAULT_GUI_FONT, GetMonitorInfoW, GetStockObject, GetSysColorBrush, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
@@ -380,8 +380,38 @@ struct VirtualMaximize {
     host: Rect,
     region: Rect,
     ppi: f64,
-    restoring_since: Option<Instant>,
-    last_attempt: Option<Instant>,
+    phase: MaximizePhase,
+    attempts: Vec<Instant>,
+    completed: u32,
+}
+
+enum MaximizePhase {
+    Ready,
+    Restoring(Instant),
+    Settling { since: Instant, retried: bool },
+}
+
+impl VirtualMaximize {
+    fn display_unchanged(&self) -> bool {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: monitor is an opaque handle; info has the required size.
+        if unsafe { GetMonitorInfoW(self.monitor, &mut info) } == 0 {
+            return false;
+        }
+        let bounds = info.rcMonitor;
+        let work = info.rcWork;
+        bounds.left == self.host.x
+            && bounds.top == self.host.y
+            && i64::from(bounds.right) == i64::from(self.host.x) + i64::from(self.host.width)
+            && i64::from(bounds.bottom) == i64::from(self.host.y) + i64::from(self.host.height)
+            && self.region.x >= work.left
+            && self.region.y >= work.top
+            && i64::from(self.region.x) + i64::from(self.region.width) <= i64::from(work.right)
+            && i64::from(self.region.y) + i64::from(self.region.height) <= i64::from(work.bottom)
+    }
 }
 
 struct App {
@@ -575,8 +605,9 @@ impl App {
             host: display.bounds,
             region,
             ppi,
-            restoring_since: None,
-            last_attempt: None,
+            phase: MaximizePhase::Ready,
+            attempts: Vec::new(),
+            completed: 0,
         });
         set_text(self.virtual_status, "Virtual maximize: on (selected window)");
         Ok("Use the selected window's normal maximize button. Restore ends the session.".into())
@@ -599,55 +630,80 @@ impl App {
                 IsWindowVisible(target.hwnd) != 0,
             )
         };
-        if monitor != session.monitor || !visible {
-            return Err("Target moved to another monitor or became hidden.".into());
-        }
         if minimized {
-            if session.restoring_since.is_some() {
-                return Err("Target was minimized during virtual maximize.".into());
-            }
+            // A minimized window can report a different monitor. Suspend rather
+            // than cancel; a later restored window is validated again.
+            session.phase = MaximizePhase::Ready;
             return Ok(());
         }
-        if let Some(started) = session.restoring_since {
+        if monitor != session.monitor || !visible || !session.display_unchanged() {
+            return Err("Target moved, became hidden, or display geometry changed.".into());
+        }
+
+        // A short DWM/window-state transition after SetWindowPos is normal.
+        // Confirm the frame on later ticks, not in the same API call.
+        if let MaximizePhase::Settling { since, retried } = session.phase {
+            if !maximized && frame_matches(target.hwnd, session.region) {
+                session.phase = MaximizePhase::Ready;
+                session.completed = session.completed.saturating_add(1);
+                set_text(
+                    self.virtual_status,
+                    &format!("Virtual maximize: on ({} successful)", session.completed),
+                );
+                return Ok(());
+            }
+            if maximized {
+                // A fresh user maximize or an application that maximizes itself.
+                // The rolling request limit below prevents an endless loop.
+                session.phase = MaximizePhase::Ready;
+            } else if since.elapsed() >= Duration::from_secs(1) {
+                if retried {
+                    return Err("Application refused the requested workspace bounds.".into());
+                }
+                target.fit(session.region, session.ppi)?;
+                session.phase = MaximizePhase::Settling {
+                    since: Instant::now(),
+                    retried: true,
+                };
+                return Ok(());
+            } else {
+                return Ok(());
+            }
+        }
+
+        if let MaximizePhase::Restoring(started) = session.phase {
             if started.elapsed() > Duration::from_secs(3) {
                 return Err("The application did not leave native maximize.".into());
             }
             if maximized {
                 return Ok(());
             }
-            let display = target.display()?;
-            if display.bounds != session.host {
-                return Err("Display geometry changed.".into());
-            }
-            session.restoring_since = None;
-            let report = target.fit(session.region, session.ppi)?;
-            if !frame_matches(target.hwnd, session.region) {
-                return Err("Application refused the requested workspace bounds.".into());
-            }
-            self.message(&format!("Virtual maximize: {report}"));
+            target.fit(session.region, session.ppi)?;
+            session.phase = MaximizePhase::Settling {
+                since: Instant::now(),
+                retried: false,
+            };
             return Ok(());
         }
+
         if !maximized {
             return Ok(());
         }
-        if session
-            .last_attempt
-            .is_some_and(|last| last.elapsed() < Duration::from_secs(2))
-        {
-            return Err("Application repeatedly maximized; stopped to avoid a resize loop.".into());
-        }
-        let display = Display::of(target.hwnd)?;
-        if display.bounds != session.host {
-            return Err("Display geometry changed.".into());
+        // Permit repeated deliberate maximize clicks. Only stop a sustained
+        // loop: more than eight native restore requests within ten seconds.
+        let now = Instant::now();
+        session
+            .attempts
+            .retain(|attempt| now.duration_since(*attempt) < Duration::from_secs(10));
+        if session.attempts.len() >= 8 {
+            return Err("Too many maximize requests; stopped to avoid a resize loop.".into());
         }
         // SAFETY: post a restore request to the validated selected window only.
-        // Async avoids waiting for another application's UI thread at this step.
         if unsafe { ShowWindowAsync(target.hwnd, SW_RESTORE) } == 0 {
             return Err(last_error("Cannot request normal window state"));
         }
-        let now = Instant::now();
-        session.restoring_since = Some(now);
-        session.last_attempt = Some(now);
+        session.phase = MaximizePhase::Restoring(now);
+        session.attempts.push(now);
         Ok(())
     }
 
@@ -664,7 +720,8 @@ impl App {
         if let Err(error) = self.virtual_tick() {
             self.disable_virtual();
             self.disable_matte(true);
-            self.message(&format!("Virtual maximize stopped: {error} Restore remains available."));
+            set_text(self.virtual_status, &format!("Virtual maximize: stopped - {error}"));
+            self.message("Restore remains available. Fit and enable again to retry.");
         }
     }
 
@@ -945,10 +1002,16 @@ unsafe extern "system" fn window_proc(
             APP.with(|slot| {
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
-                        if app.matte.is_some() || app.virtual_max.is_some() {
+                        if app.virtual_max.as_ref().is_some_and(|session| {
+                            message == WM_DISPLAYCHANGE || !session.display_unchanged()
+                        }) {
                             app.disable_virtual();
+                            set_text(app.virtual_status, "Virtual maximize: stopped (display changed)");
+                            app.message("Display geometry changed. Fit again before enabling.");
+                        }
+                        if app.matte.is_some() {
                             app.disable_matte(true);
-                            app.message("Workspace modes stopped after display or system settings changed.");
+                            app.message("Matte removed after display or system settings changed.");
                         }
                     }
                 }
