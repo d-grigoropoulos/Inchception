@@ -401,3 +401,7 @@ Add exact centered native-pixel geometry with tests, common presets plus custom 
 ## 30. Application icon
 
 Nested-screen identity: dark navy matte, pale outer display outline, cyan inner workspace. Keep a vector reference in assets and generate antialiased 16–256 px Windows icon resources with dependency-free build.rs for the existing MSVC toolchain. Embed into GUI and launcher using binary-specific linker arguments and load resource ID 1 in the main window class. Manual local update is required to rebuild the running launcher's executable. No hosted builds or binary uploads. Other targets retain their existing behavior. Local verification pending.
+
+## 31. Final icon design
+
+User selected the matte-black variant: rounded near-black tile (#08090b), thin white (#eeeeee) concentric square outlines, cyan (#00dce9) innermost outline, black inner screen, 82% symbol width. Replace the former monitor-and-stand artwork in both the SVG reference and the local resource generator. Optically reinforce the lines for smaller icon sizes and simplify to three outlines at 16–20 px. Retain the existing GUI and launcher resource IDs and local-only compilation. No new dependencies. Local Windows visual verification pending.

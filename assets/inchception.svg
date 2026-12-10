@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Inchception — a screen within a screen</title>
-  <rect x="2" y="2" width="60" height="60" rx="12" fill="#131f2f"/>
-  <rect x="8" y="10" width="48" height="36" rx="5" fill="#dce9f0"/>
-  <rect x="12" y="14" width="40" height="28" rx="2" fill="#131f2f"/>
-  <rect x="19" y="19" width="26" height="18" rx="3" fill="#40d6e8"/>
-  <rect x="29" y="45" width="6" height="6" rx="1" fill="#dce9f0"/>
-  <rect x="22" y="50" width="20" height="4" rx="2" fill="#dce9f0"/>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="9.6" fill="#08090b"/>
+  <g fill="none" stroke="#eeeeee" stroke-width="0.8">
+    <rect x="5.76" y="5.76" width="52.48" height="52.48" rx="0.43"/>
+    <rect x="11.008" y="11.008" width="41.984" height="41.984" rx="0.43"/>
+    <rect x="16.256" y="16.256" width="31.488" height="31.488" rx="0.43"/>
+  </g>
+  <rect x="21.504" y="21.504" width="20.992" height="20.992" rx="0.43" fill="none" stroke="#00dce9" stroke-width="0.8"/>
 </svg>

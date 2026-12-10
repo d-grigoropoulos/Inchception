@@ -27,27 +27,35 @@ fn rounded(x: f64, y: f64, bounds: [f64; 4], radius: f64) -> bool {
     (x - cx).powi(2) + (y - cy).powi(2) <= radius * radius
 }
 
-fn artwork(x: f64, y: f64) -> [u8; 4] {
-    if !rounded(x, y, [2.0, 2.0, 62.0, 62.0], 12.0) {
+fn artwork(size: u32, x: f64, y: f64) -> [u8; 4] {
+    if !rounded(x, y, [0.5, 0.5, 63.5, 63.5], 9.6) {
         return [0, 0, 0, 0];
     }
-    // BGRA order for Windows DIBs.
-    let mut color = [47, 31, 19, 255];
-    if rounded(x, y, [8.0, 10.0, 56.0, 46.0], 5.0) {
-        color = [240, 233, 220, 255];
+    const BLACK: [u8; 4] = [11, 9, 8, 255];
+    const WHITE: [u8; 4] = [238, 238, 238, 255];
+    const CYAN: [u8; 4] = [233, 220, 0, 255];
+
+    // Thin bezels at normal sizes, optically reinforced at small sizes.
+    // The full-size master uses four concentric outlines, with the
+    // outer symbol occupying 82% of the square and a black center.
+    // At 16–20 px, omit one intermediate outline for legibility.
+    let (scales, stroke): (&[f64], f64) = match size {
+        0..=20 => (&[1.0, 0.7, 0.4], 3.2),
+        21..=32 => (&[1.0, 0.8, 0.6, 0.4], 2.0),
+        33..=64 => (&[1.0, 0.8, 0.6, 0.4], 1.3),
+        _ => (&[1.0, 0.8, 0.6, 0.4], 0.8),
+    };
+    for (index, scale) in scales.iter().enumerate() {
+        let half = 26.24 * scale;
+        let outer = half + stroke / 2.0;
+        let inner = half - stroke / 2.0;
+        let outside = rounded(x, y, [32.0 - outer, 32.0 - outer, 32.0 + outer, 32.0 + outer], 0.43 + stroke / 2.0);
+        let inside = rounded(x, y, [32.0 - inner, 32.0 - inner, 32.0 + inner, 32.0 + inner], (0.43 - stroke / 2.0).max(0.0));
+        if outside && !inside {
+            return if index + 1 == scales.len() { CYAN } else { WHITE };
+        }
     }
-    if rounded(x, y, [12.0, 14.0, 52.0, 42.0], 2.0) {
-        color = [47, 31, 19, 255];
-    }
-    if rounded(x, y, [19.0, 19.0, 45.0, 37.0], 3.0) {
-        color = [232, 214, 64, 255];
-    }
-    if rounded(x, y, [29.0, 45.0, 35.0, 51.0], 1.0)
-        || rounded(x, y, [22.0, 50.0, 42.0, 54.0], 2.0)
-    {
-        color = [240, 233, 220, 255];
-    }
-    color
+    BLACK
 }
 
 fn pixel(size: u32, x: u32, y: u32) -> [u8; 4] {
@@ -59,7 +67,7 @@ fn pixel(size: u32, x: u32, y: u32) -> [u8; 4] {
                 / f64::from(size);
             let py = (f64::from(y) + (f64::from(sy) + 0.5) / 4.0) * 64.0
                 / f64::from(size);
-            let c = artwork(px, py);
+            let c = artwork(size, px, py);
             for i in 0..4 {
                 total[i] += u32::from(c[i]);
             }
