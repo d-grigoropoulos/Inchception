@@ -208,7 +208,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private let desired = NSComboBox()
     private let physicalPresets = ["13.3", "14", "15.6", "16", "17.3", "19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "31.5", "32", "34", "38", "40", "41.5", "42", "43", "45", "48", "49", "50", "55", "57", "65", "75", "77", "83", "85", "98"]
     private let desiredPresets = ["19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "32", "34", "38", "40", "42", "43", "48", "49", "55"]
-    private let matteOption = NSButton(checkboxWithTitle: "Black matte around workspace", target: nil, action: nil)
+    private let matteOption = NSSwitch()
     private let status = NSTextField(wrappingLabelWithString: "Choose the 42-inch display and allow Accessibility access.")
     private let preview = NSTextField(wrappingLabelWithString: "42″ → 32″ · 76.19% of display width and height")
     private let start = NSButton(title: "Enable workspace", target: nil, action: nil)
@@ -282,6 +282,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let header = heading("Inchception")
         let subtitle = NSTextField(labelWithString: "A screen within a screen.")
         subtitle.textColor = .secondaryLabelColor
+        let logo = NSImageView(image: NSApp.applicationIconImage)
+        logo.imageScaling = .scaleProportionallyUpOrDown
+        logo.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        logo.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        let headerText = column([header, subtitle])
+        headerText.spacing = 2
+        let brandedHeader = NSStackView(views: [logo, headerText])
+        brandedHeader.orientation = .horizontal
+        brandedHeader.alignment = .centerY
+        brandedHeader.spacing = 12
+        matteOption.setAccessibilityLabel("Black matte")
+        let matteRow = NSStackView(views: [NSTextField(labelWithString: "Black matte"), matteOption])
+        matteRow.orientation = .horizontal
+        matteRow.alignment = .centerY
+        matteRow.spacing = 12
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Display"), displays],
             [NSTextField(labelWithString: "Physical display (inches)"), physical],
@@ -306,7 +321,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         workspaceHelp.textColor = .secondaryLabelColor
         diagram.heightAnchor.constraint(equalToConstant: 125).isActive = true
         let left = column([heading("Workspace"), grid, diagram, preview, settingsButtons, controlsButtons,
-                           matteOption, workspaceHelp])
+                           matteRow, workspaceHelp])
         start.keyEquivalent = "\r"
         advancedButton.target = self
         advancedButton.action = #selector(toggleAdvanced)
@@ -335,7 +350,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         columns.alignment = .top
         columns.distribution = .fillEqually
         columns.spacing = 28
-        let stack = column([header, subtitle, columns, advancedButton, advanced, status])
+        let stack = column([brandedHeader, columns, advancedButton, advanced, status])
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()

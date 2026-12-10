@@ -132,7 +132,9 @@ pub(super) fn draw_row(lparam: LPARAM) -> bool {
             let unit = |v: i32| (v * h / 52).max(1);
             if selected {
                 let inset = RECT { left: r.left + unit(2), top: r.top + unit(2), right: r.right - unit(2), bottom: r.bottom - unit(2) };
-                FillRect(dc, &inset, GetSysColorBrush(COLOR_HIGHLIGHT));
+                // Rounded selection preserves the OS accent and high-contrast palette.
+                let accent = GetSysColor(COLOR_HIGHLIGHT);
+                super::windows_appearance::rounded(dc, inset, unit(10), accent, accent);
             }
             let icon_size = unit(30);
             let icon = if row.app.icon.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { row.app.icon };

@@ -644,7 +644,7 @@ impl App {
 
     fn toggle_advanced(&mut self) -> Result<String, String> {
         let open = !self.advanced_open;
-        let height = if open { 786 } else { 674 };
+        let height = if open { 776 } else { 664 };
         // SAFETY: own top-level window and controls on this GUI thread.
         unsafe {
             let mut client = RECT::default();
@@ -670,7 +670,7 @@ impl App {
             }
             let button = GetDlgItem(self.host, ADVANCED as i32);
             set_text(button, if open { "Advanced display settings  ▾" } else { "Advanced display settings  ▸" });
-            let y = if open { 740 } else { 625 };
+            let y = if open { 732 } else { 617 };
             SetWindowPos(self.status, null_mut(), 24 * self.scale / 96, y * self.scale / 96,
                 782 * self.scale / 96, 42 * self.scale / 96, SWP_NOZORDER | SWP_NOACTIVATE);
             InvalidateRect(self.host, null(), 1);
@@ -1263,13 +1263,15 @@ impl App {
         // Buttons reflect authoritative session state, including watchdog and hotkey changes.
         for (id, label) in [
             (WORKSPACE_ON, if self.workspace.is_some() { "Restore workspace" } else { "Enable workspace" }),
-            (MATTE_ON, if self.matte.is_some() { "Remove black matte" } else { "Enable black matte" }),
-            (VIRTUAL_ON, if self.virtual_max.is_some() { "Disable virtual maximize" } else { "Enable virtual maximize" }),
+            (MATTE_ON, if self.matte.is_some() { "Black matte: On" } else { "Black matte: Off" }),
+            (VIRTUAL_ON, if self.virtual_max.is_some() { "Virtual maximize: On" } else { "Virtual maximize: Off" }),
         ] {
             // SAFETY: child controls are owned by this GUI thread.
             let button = unsafe { GetDlgItem(self.host, id as i32) };
             if !button.is_null() && text(button) != label {
                 set_text(button, label);
+                // The native button remains keyboard-operable; redraw its switch state.
+                unsafe { InvalidateRect(button, null(), 0) };
             }
         }
     }
@@ -1492,7 +1494,7 @@ unsafe extern "system" fn window_proc(
             return 0;
         }
         WM_DRAWITEM => {
-            if windows_appearance::draw_button(lparam, WORKSPACE_ON) || windows_app_rows::draw_row(lparam) { return 1; }
+            if windows_appearance::draw_button(lparam, WORKSPACE_ON, [MATTE_ON, VIRTUAL_ON]) || windows_app_rows::draw_row(lparam) { return 1; }
         }
         WM_CTLCOLORSTATIC => {
             // Use the window background for text labels, but preserve the
@@ -1858,8 +1860,8 @@ pub fn run() -> Result<(), String> {
         let section = |label: &str, bounds: (i32, i32, i32, i32)| {
             control(host, "STATIC", label, 0, 0, bounds, (scale, heading.0))
         };
-        section("Inchception", (24, 16, 344, 25))?;
-        add("STATIC", "A screen within a screen.", 122, 0, (24, 42, 344, 22))?;
+        section("Inchception", (76, 16, 344, 25))?;
+        add("STATIC", "A screen within a screen.", 122, 0, (76, 42, 344, 22))?;
         section("Workspace", (24, 85, 344, 24))?;
         section("Applications", (404, 85, 402, 24))?;
         add("STATIC", "Physical display (inches)", 0, 0, (24, 114, 210, 24))?;
@@ -1930,7 +1932,7 @@ pub fn run() -> Result<(), String> {
         let measurement_label = add("STATIC", "Measured cm:", 0, 0, (404, 665, 100, 24))?;
         let measurement = add("EDIT", "", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (510, 661, 100, 28))?;
         let calibrate_button = add("BUTTON", "Calibrate", CALIBRATE, WS_TABSTOP, (622, 661, 184, 28))?;
-        add("BUTTON", "Enable black matte", MATTE_ON, WS_TABSTOP, (24, 474, 344, 30))?;
+        add("BUTTON", "Black matte: Off", MATTE_ON, WS_TABSTOP, (24, 474, 344, 30))?;
         add("STATIC", "Matte: Ctrl+Alt+M | Workspace: Ctrl+Alt+Backspace", 0, 0, (404, 524, 402, 24))?;
         let list_count = add("STATIC", "Open windows", 124, 0, (404, 113, 402, 24))?;
         let window_list = add("LISTBOX", "", WINDOW_LIST, WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32 | LBS_OWNERDRAWFIXED as u32 | LBS_HASSTRINGS as u32, (404, 137, 402, 252))?;
@@ -1939,9 +1941,9 @@ pub fn run() -> Result<(), String> {
         add("BUTTON", "Fit window", FIT, WS_TABSTOP, (514, 398, 182, 30))?;
         add("BUTTON", "Restore", RESTORE, WS_TABSTOP, (706, 398, 100, 30))?;
         let selected = add("STATIC", "No target selected", 0, 0, (404, 435, 402, 26))?;
-        add("BUTTON", "Enable virtual maximize", VIRTUAL_ON, WS_TABSTOP, (404, 465, 402, 30))?;
+        add("BUTTON", "Virtual maximize: Off", VIRTUAL_ON, WS_TABSTOP, (404, 465, 402, 30))?;
         let virtual_status = add("STATIC", "Virtual maximize: off", 0, 0, (404, 501, 402, 24))?;
-        let status = add("STATIC", "Choose a size and enable workspace, or choose an application and fit it.", 0, 0, (24, 625, 782, 42))?;
+        let status = add("STATIC", "Choose a size and enable workspace, or choose an application and fit it.", 0, 0, (24, 617, 782, 42))?;
         let advanced = vec![source, ruler_label, detect_button, ruler_button, measurement_label, measurement, calibrate_button];
         for &control in &advanced { ShowWindow(control, SW_HIDE); }
         APP.with(|slot| {
@@ -1994,7 +1996,7 @@ pub fn run() -> Result<(), String> {
         let outer = outer_rect(host)?;
         let mut client = RECT::default();
         if GetClientRect(host, &mut client) != 0 {
-            let height = 674 * scale / 96 + outer.bottom - outer.top - client.bottom;
+            let height = 664 * scale / 96 + outer.bottom - outer.top - client.bottom;
             SetWindowPos(host, null_mut(), 0, 0, outer.right - outer.left, height,
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }

@@ -437,3 +437,7 @@ User requested a dropdown for physical size in addition to desired size and comp
 ## 39. Approved charcoal-gradient icon
 
 User approved a neutral charcoal-to-black diagonal gradient instead of a teal background glow. Preserve the existing square geometry, 82% symbol width, white outer outlines, cyan inner outline and optical sizes. Recreate the approved design as clean vector artwork with sRGB #34383e to #08090b from top-left to bottom-right. Update the SVG, PNG, ICO, Rust resource generator, Swift icon generator and brand documentation. All application builds remain local; native integration of this revision is pending.
+
+## 40. Interface polish following icon approval
+
+Add the current embedded icon to the Windows header and application bundle icon to the Mac header. Draw matte and virtual-maximize actions as state-aware switch rows on Windows while keeping native buttons, focus indicators, visible On/Off labels, and existing restoration and hotkey behavior. Round application selection using system highlight colors. Compact the status footer without losing multiline error feedback. Mac matte uses the native NSSwitch; its existing preference semantics remain unchanged. No backend changes, hosted builds, or full dark mode in this pass. Local verification pending.

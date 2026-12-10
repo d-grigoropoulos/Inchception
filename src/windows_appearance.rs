@@ -1,10 +1,11 @@
 //! Presentation-only Win32 drawing; native child controls own input and accessibility.
 use super::{Rect, text, wide};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, ODT_BUTTON};
-use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_GETFONT};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx, LoadIconW, SendMessageW, WM_GETFONT};
 
 fn rgb(r: u32, g: u32, b: u32) -> u32 { r | (g << 8) | (b << 16) }
 
@@ -12,7 +13,7 @@ pub(super) fn scaled_rect([left, top, right, bottom]: [i32; 4], dpi: i32) -> REC
     RECT { left: left * dpi / 96, top: top * dpi / 96, right: right * dpi / 96, bottom: bottom * dpi / 96 }
 }
 
-fn rounded(dc: HDC, r: RECT, radius: i32, fill: u32, border: u32) {
+pub(super) fn rounded(dc: HDC, r: RECT, radius: i32, fill: u32, border: u32) {
     // SAFETY: the HDC belongs to the current paint/draw-item message.
     // Restore selected GDI objects before deleting our temporary objects.
     unsafe {
@@ -44,8 +45,15 @@ pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect
         FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_3DFACE));
         let status_y = if advanced { 725 } else { 610 };
         for bounds in [[12, 8, 820, 70], [12, 78, 380, 550], [392, 78, 820, 550],
-                       [12, status_y, 820, status_y + 54]] {
+                       [12, status_y, 820, status_y + 49]] {
             rounded(dc, scaled_rect(bounds, dpi), (16 * dpi / 96).max(1), paper, edge);
+        }
+        // Use the same embedded multi-resolution icon as Explorer and the title bar.
+        // LoadIconW returns a shared handle; never destroy it.
+        let icon = LoadIconW(GetModuleHandleW(null()), 1usize as *const u16);
+        if !icon.is_null() {
+            DrawIconEx(dc, 24 * dpi / 96, 17 * dpi / 96, icon,
+                40 * dpi / 96, 40 * dpi / 96, 0, null_mut(), DI_NORMAL);
         }
         if advanced {
             rounded(dc, scaled_rect([12, 610, 820, 714], dpi), (16 * dpi / 96).max(1), paper, edge);
@@ -88,7 +96,7 @@ pub(super) fn paint(hwnd: HWND, dpi: i32, advanced: bool, geometry: Option<(Rect
     }
 }
 
-pub(super) fn draw_button(lparam: LPARAM, primary_id: usize) -> bool {
+pub(super) fn draw_button(lparam: LPARAM, primary_id: usize, switches: [usize; 2]) -> bool {
     if lparam == 0 { return false; }
     // SAFETY: WM_DRAWITEM provides a valid DRAWITEMSTRUCT for this call.
     unsafe {
@@ -101,6 +109,7 @@ pub(super) fn draw_button(lparam: LPARAM, primary_id: usize) -> bool {
         let focused = item.itemState & ODS_FOCUS != 0;
         let label = text(item.hwndItem);
         let primary = item.CtlID as usize == primary_id && label.starts_with("Enable");
+        let is_switch = switches.contains(&(item.CtlID as usize));
         let paper = GetSysColor(COLOR_WINDOW);
         let ink = GetSysColor(COLOR_WINDOWTEXT);
         let edge = GetSysColor(COLOR_3DSHADOW);
@@ -115,17 +124,42 @@ pub(super) fn draw_button(lparam: LPARAM, primary_id: usize) -> bool {
         };
         FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
         let radius = ((r.bottom - r.top) / 3).max(4);
-        rounded(dc, r, radius, fill, border);
+        if !is_switch { rounded(dc, r, radius, fill, border); }
         let old_bk = SetBkMode(dc, TRANSPARENT as i32);
-        let old_color = SetTextColor(dc, foreground);
+        let old_color = SetTextColor(dc, if is_switch { if disabled { GetSysColor(COLOR_GRAYTEXT) } else { ink } } else { foreground });
         let font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0);
         let old_font = if font == 0 { null_mut() } else { SelectObject(dc, font as _) };
         let mut bounds = r;
         bounds.left += 4;
         bounds.right -= 4;
-        let label = wide(&label);
-        DrawTextW(dc, label.as_ptr(), (label.len() - 1) as i32, &mut bounds,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if is_switch {
+            // Derive visual state from the authoritative accessible button label.
+            let on = label.ends_with(": On");
+            let h = r.bottom - r.top;
+            let track_h = (h * 2 / 3).max(12);
+            let track_w = track_h * 18 / 10;
+            let right = r.right - 4;
+            let top = r.top + (h - track_h) / 2;
+            let track = RECT { left: right - track_w, top, right, bottom: top + track_h };
+            let track_color = if disabled { GetSysColor(COLOR_3DFACE) }
+                else if on { highlight } else { GetSysColor(COLOR_3DSHADOW) };
+            rounded(dc, track, track_h, track_color, track_color);
+            let inset = (track_h / 8).max(2);
+            let knob = (track_h - inset * 2).max(1);
+            let knob_x = if on { right - inset - knob } else { track.left + inset };
+            let thumb = RECT { left: knob_x, top: top + inset, right: knob_x + knob, bottom: top + inset + knob };
+            let thumb_color = if on && !disabled { highlight_text } else { paper };
+            rounded(dc, thumb, knob, thumb_color, thumb_color);
+            bounds.left += 4;
+            bounds.right = track.left - 10;
+            let display = wide(&label);
+            DrawTextW(dc, display.as_ptr(), (display.len() - 1) as i32, &mut bounds,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        } else {
+            let label = wide(&label);
+            DrawTextW(dc, label.as_ptr(), (label.len() - 1) as i32, &mut bounds,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
         if !old_font.is_null() { SelectObject(dc, old_font); }
         SetBkMode(dc, old_bk);
         SetTextColor(dc, old_color);

@@ -194,3 +194,5 @@ The Windows interface includes a live graphical workspace preview, rounded setti
 Workspace sizing now emphasizes **Desired size (inches)**, with common diagonal choices and editable custom inches. Optional resolution presets and custom pixels remain available via the sizing-mode selector; pixel input fields are hidden unless custom resolution is selected.
 
 Both physical and desired display diagonals are editable inch dropdowns, with custom decimal values supported. The physical display list includes 41.5″, 42″, 55″ and larger TV sizes. Selecting a physical diagonal updates the preview; it does not change Windows or macOS display settings.
+
+The Windows interface now presents the matte and virtual-maximize controls as state-aware switches, with the installed Inchception icon in the header. The Mac prototype uses its native matte switch and matching branded header. Local testing pending.

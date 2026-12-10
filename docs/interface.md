@@ -35,3 +35,7 @@ Both platforms use editable inch dropdowns for physical and desired sizes. The p
 ## Brand update
 
 The official icon uses a charcoal-to-near-black diagonal gradient (#34383e → #08090b) beneath the existing four square outlines. Cyan is reserved for the innermost outline. See the [icon specification](../assets/README.md). The application's workspace matte is unchanged.
+
+## Header and mode switches
+
+Use the installed icon in the header on both platforms. Windows matte and virtual maximize are native keyboard-operable buttons with switch-style owner drawing and explicit On/Off accessible labels, synchronized with actual mode state after actions, timers and emergency restoration. Preserve system accent and high-contrast colors. Application selection is rounded; the footer is slightly smaller but still supports two lines of errors. The Mac uses a native NSSwitch for its existing matte preference; unlike Windows, that switch configures the next workspace session. Native input styling and full dark appearance remain deferred.
