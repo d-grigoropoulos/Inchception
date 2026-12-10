@@ -1,3 +1,5 @@
+<img src="assets/inchception.svg" alt="Inchception icon" width="100" height="100">
+
 # Inchception
 
 > A screen within a screen.
@@ -171,7 +173,13 @@ The sizing dropdown offers physical inches, common exact pixel dimensions (HD th
 
 ## Application icon
 
-The selected matte-black icon uses four thin concentric square outlines (three white, one cyan), an unfilled black center, and approximately 82% symbol coverage. Small icon sizes use optically reinforced strokes, with three outlines at 16–20 px. The nested-screen icon is generated locally by `build.rs` at seven sizes from 16 to 256 px and embedded into both Windows MSVC executables. The app also loads icon resource 1 for its native window class. Artwork reference: `assets/inchception.svg`. No added dependencies, external resource compiler, or hosted build. To refresh the desktop shortcut icon, close the app and launcher, then run `git pull --ff-only` and `.\update.ps1 -NoLaunch` from the checkout in PowerShell 7; the launcher cannot replace itself while running. Windows may cache shortcut icons until Explorer refreshes them. Icon integration on non-MSVC Windows targets is not provided. Local compilation and visual verification pending.
+The official icon uses three thin white concentric square outlines and a cyan innermost outline on a matte-black tile. See [icon artwork and specification](assets/README.md) for the master, colors, optical sizes, platform integration and local build instructions.
+
+- [Editable SVG master](assets/inchception.svg)
+- [High-resolution PNG](assets/inchception.png)
+- [Multi-resolution Windows ICO](assets/inchception.ico)
+
+Windows: `build.rs` generates the embedded icon locally for the app and launcher. To update the launcher/desktop shortcut icon, close Inchception and its launcher and run `git pull --ff-only` followed by `.\\update.ps1 -NoLaunch` in the local checkout. Windows may cache shortcut icons. macOS: `macos/MakeIcon.swift` generates the iconset and the local bundle build uses `iconutil` to create the ICNS. No hosted builds. The Windows icon has been seen in local screenshots; macOS integration remains unverified.
 
 ## macOS prototype (42-inch → 32-inch)
 
@@ -184,3 +192,5 @@ Windows and macOS now follow the same Apple-inspired Workspace / Applications la
 The Windows interface includes a live graphical workspace preview, rounded settings groups, simplified mode buttons and expandable advanced calibration. See [interface design](docs/interface.md). Local visual and functional testing pending.
 
 Workspace sizing now emphasizes **Desired size (inches)**, with common diagonal choices and editable custom inches. Optional resolution presets and custom pixels remain available via the sizing-mode selector; pixel input fields are hidden unless custom resolution is selected.
+
+Both physical and desired display diagonals are editable inch dropdowns, with custom decimal values supported. The physical display list includes 41.5″, 42″, 55″ and larger TV sizes. Selecting a physical diagonal updates the preview; it does not change Windows or macOS display settings.

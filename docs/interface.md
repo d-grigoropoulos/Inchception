@@ -27,3 +27,7 @@ The Windows UI screenshot confirmed the cards and preview render locally. The ne
 ## Inches-first sizing
 
 The primary Windows workspace input is now an editable desired-diagonal combobox with common inch presets and arbitrary positive custom values. Resolution presets remain an alternative sizing mode; width/height inputs are shown only for custom resolution. The desired diagonal is shown as an estimate while pixel modes are active and the previously entered inch value is restored when switching back. Actual computed pixels are still shown in the live preview. The Mac physical-size input uses the same label. Local verification pending.
+
+## Physical display size selection
+
+Both platforms use editable inch dropdowns for physical and desired sizes. The physical list covers common laptop, desktop and TV diagonals, including 41.5 and 42 inches. Typed decimals, saved values and detected/calibrated sizes are retained. The official icon is displayed in the repository README; see `assets/README.md` for the brand specification and exported artwork.

@@ -429,3 +429,7 @@ User confirmed the redesigned Windows interface launches and renders by screensh
 ## 37. Inches-first desired size
 
 User requested desired size in inches, not pixels. Make the physical and desired diagonals the first two fields; provide common inch presets in an editable native combobox. Keep previously requested resolution presets and custom pixel mode as optional alternatives. Show pixel edit controls only in custom mode, retain last inch and custom values while switching, and continue displaying calculated pixels in preview. Preserve local saved sizing defaults and native geometry. Align macOS label; local compilation and UI verification pending.
+
+## 38. Physical diagonal presets and official icon package
+
+User requested a dropdown for physical size in addition to desired size and complete icon information on GitHub. Both Windows and macOS now expose editable physical/desired diagonal combos, preserving custom and locally saved values. Windows preview handles both edit and selection changes; calibration/EDID still writes the numeric physical size. Mac uses native NSComboBox controls. Document selected matte-black icon, SVG master, optical sizes and local platform-specific generation in assets/README.md, show icon in README and retain no-hosted-build policy. Current changes await local compilation and validation.

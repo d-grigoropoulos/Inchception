@@ -68,6 +68,7 @@ const DESIRED_FIELD: usize = 119;
 const WIDTH_FIELD: usize = 120;
 const HEIGHT_FIELD: usize = 121;
 const INCH_PRESETS: &[&str] = &["19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "32", "34", "38", "40", "42", "43", "48", "49", "55"];
+const PHYSICAL_PRESETS: &[&str] = &["13.3", "14", "15.6", "16", "17.3", "19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "31.5", "32", "34", "38", "40", "41.5", "42", "43", "45", "48", "49", "50", "55", "57", "65", "75", "77", "83", "85", "98"];
 
 const VIRTUAL_TIMER: usize = 3;
 const VIRTUAL_EVENT: u32 = WM_APP + 1;
@@ -1514,20 +1515,25 @@ unsafe extern "system" fn window_proc(
         WM_COMMAND => {
             let id = wparam & 0xffff;
             let notification = wparam >> 16;
-            if (matches!(id, PHYSICAL_FIELD | WIDTH_FIELD | HEIGHT_FIELD) && notification == EN_CHANGE as usize)
-                || (id == DESIRED_FIELD && notification == CBN_EDITCHANGE as usize) {
+            if (matches!(id, WIDTH_FIELD | HEIGHT_FIELD) && notification == EN_CHANGE as usize)
+                || (matches!(id, PHYSICAL_FIELD | DESIRED_FIELD) && notification == CBN_EDITCHANGE as usize) {
                 APP.with(|slot| { if let Ok(mut slot) = slot.try_borrow_mut() { if let Some(app) = slot.as_mut() { app.update_preview(); } } });
                 return 0;
             }
-            if id == DESIRED_FIELD && notification == CBN_SELCHANGE as usize {
+            if matches!(id, PHYSICAL_FIELD | DESIRED_FIELD) && notification == CBN_SELCHANGE as usize {
                 // A dropdown selection can precede the edit's text update. Read the
                 // selected preset directly; the normal timer also refreshes preview.
                 APP.with(|slot| {
                     if let Ok(mut slot) = slot.try_borrow_mut() {
                         if let Some(app) = slot.as_mut() {
-                            let index = unsafe { SendMessageW(app.desired, CB_GETCURSEL, 0, 0) };
-                            if let Some(value) = usize::try_from(index).ok().and_then(|i| INCH_PRESETS.get(i)) {
-                                set_text(app.desired, value);
+                            let (field, presets) = if id == PHYSICAL_FIELD {
+                                (app.physical, PHYSICAL_PRESETS)
+                            } else {
+                                (app.desired, INCH_PRESETS)
+                            };
+                            let index = unsafe { SendMessageW(field, CB_GETCURSEL, 0, 0) };
+                            if let Some(value) = usize::try_from(index).ok().and_then(|i| presets.get(i)) {
+                                set_text(field, value);
                             }
                             app.update_preview();
                         }
@@ -1857,7 +1863,16 @@ pub fn run() -> Result<(), String> {
         section("Workspace", (24, 85, 344, 24))?;
         section("Applications", (404, 85, 402, 24))?;
         add("STATIC", "Physical display (inches)", 0, 0, (24, 114, 210, 24))?;
-        let physical = add("EDIT", &physical_label, PHYSICAL_FIELD, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (256, 110, 112, 28))?;
+        let physical = add("COMBOBOX", "", PHYSICAL_FIELD,
+            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN as u32 | CBS_AUTOHSCROLL as u32,
+            (256, 110, 112, 300))?;
+        for value in PHYSICAL_PRESETS {
+            let value = wide(value);
+            if SendMessageW(physical, CB_ADDSTRING, 0, value.as_ptr() as LPARAM) < 0 {
+                return Err("Cannot populate physical display sizes.".into());
+            }
+        }
+        set_text(physical, &physical_label);
         let desired_caption = add("STATIC", "Desired size (inches)", 0, 0, (24, 146, 210, 24))?;
         let desired = add("COMBOBOX", "", DESIRED_FIELD, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN as u32 | CBS_AUTOHSCROLL as u32, (256, 142, 112, 300))?;
         for value in INCH_PRESETS {

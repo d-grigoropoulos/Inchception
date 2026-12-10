@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Inchception — a screen within a screen</title>
+  <desc>Official matte-black icon: four concentric screen outlines, three white and one cyan, with a matte-black inner screen. The outer outline centerline spans 82 percent of the 64-unit canvas.</desc>
   <rect x="0.5" y="0.5" width="63" height="63" rx="9.6" fill="#08090b"/>
   <g fill="none" stroke="#eeeeee" stroke-width="0.8">
     <rect x="5.76" y="5.76" width="52.48" height="52.48" rx="0.43"/>

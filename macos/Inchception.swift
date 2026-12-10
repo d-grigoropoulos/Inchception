@@ -201,11 +201,13 @@ final class SettingsCard: NSView {
     }
 }
 
-final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSComboBoxDelegate {
     private var controls: NSWindow!
     private let displays = NSPopUpButton()
-    private let physical = NSTextField(string: "42")
-    private let desired = NSTextField(string: "32")
+    private let physical = NSComboBox()
+    private let desired = NSComboBox()
+    private let physicalPresets = ["13.3", "14", "15.6", "16", "17.3", "19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "31.5", "32", "34", "38", "40", "41.5", "42", "43", "45", "48", "49", "50", "55", "57", "65", "75", "77", "83", "85", "98"]
+    private let desiredPresets = ["19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "32", "34", "38", "40", "42", "43", "48", "49", "55"]
     private let matteOption = NSButton(checkboxWithTitle: "Black matte around workspace", target: nil, action: nil)
     private let status = NSTextField(wrappingLabelWithString: "Choose the 42-inch display and allow Accessibility access.")
     private let preview = NSTextField(wrappingLabelWithString: "42″ → 32″ · 76.19% of display width and height")
@@ -236,6 +238,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        physical.addItems(withObjectValues: physicalPresets)
+        desired.addItems(withObjectValues: desiredPresets)
+        for field in [physical, desired] {
+            field.isEditable = true
+            field.completes = false
+            field.numberOfVisibleItems = 12
+            field.delegate = self
+        }
         physical.stringValue = defaults.string(forKey: "physical") ?? "42"
         desired.stringValue = defaults.string(forKey: "target") ?? "32"
         matteOption.state = defaults.object(forKey: "matte") == nil || defaults.bool(forKey: "matte") ? .on : .off
@@ -464,6 +474,18 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         physical.isEnabled = !locked
         desired.isEnabled = !locked
         matteOption.isEnabled = !locked
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        updatePreview()
+    }
+
+    func comboBoxSelectionDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSComboBox else { return }
+        if let value = field.objectValueOfSelectedItem as? String {
+            field.stringValue = value
+        }
+        updatePreview()
     }
 
     @objc func updatePreview() {
