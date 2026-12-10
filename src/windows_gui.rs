@@ -7,7 +7,7 @@ use inchception::geometry::{
 mod windows_matte;
 #[path = "windows_monitor.rs"]
 mod windows_monitor;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 use windows_matte::Matte;
@@ -21,6 +21,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext,
 };
@@ -42,9 +43,13 @@ const REFRESH: usize = 109;
 const VIRTUAL_ON: usize = 110;
 const VIRTUAL_OFF: usize = 111;
 const VIRTUAL_TIMER: usize = 3;
+const VIRTUAL_EVENT: u32 = WM_APP + 1;
+const IDLE_INTERVAL: u32 = 250;
+const TRANSITION_INTERVAL: u32 = 30;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    static EVENT_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -374,6 +379,87 @@ struct Ruler {
     pixels: u32,
 }
 
+/// A process/thread-scoped WinEvent subscription. Out-of-context delivery
+/// runs on the installing GUI thread; no code is injected into the target.
+struct WindowEvents(HWINEVENTHOOK);
+
+impl WindowEvents {
+    fn subscribe(target: &Target) -> Option<Self> {
+        // Winuser.h constants: object state/location change and out-of-context.
+        const STATE_CHANGE: u32 = 0x800A;
+        const LOCATION_CHANGE: u32 = 0x800B;
+        const OUT_OF_CONTEXT: u32 = 0;
+        // SAFETY: callback is a static function; the hook is removed on this
+        // same thread. The process and thread are validated by the caller.
+        let hook = unsafe {
+            SetWinEventHook(
+                STATE_CHANGE,
+                LOCATION_CHANGE,
+                null_mut(),
+                Some(window_event),
+                target.process,
+                target.thread,
+                OUT_OF_CONTEXT,
+            )
+        };
+        if hook.is_null() {
+            None
+        } else {
+            Some(Self(hook))
+        }
+    }
+}
+
+impl Drop for WindowEvents {
+    fn drop(&mut self) {
+        // SAFETY: this is our live hook, on the thread that installed it.
+        unsafe { UnhookWinEvent(self.0) };
+    }
+}
+
+unsafe extern "system" fn window_event(
+    hook: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    // OBJID_WINDOW and CHILDID_SELF are both zero. Ignore child controls.
+    if hwnd.is_null() || object != 0 || child != 0 {
+        return;
+    }
+    APP.with(|slot| {
+        let Ok(slot) = slot.try_borrow() else {
+            return;
+        };
+        let Some(app) = slot.as_ref() else {
+            return;
+        };
+        if !app.target.as_ref().is_some_and(|target| target.hwnd == hwnd)
+            || !app
+                .virtual_max
+                .as_ref()
+                .and_then(|session| session.events.as_ref())
+                .is_some_and(|events| events.0 == hook)
+        {
+            return;
+        }
+        // Coalesce bursts. The callback never resizes a window and never
+        // takes a mutable App borrow. A timer covers missed notifications.
+        EVENT_PENDING.with(|pending| {
+            if !pending.get() {
+                // SAFETY: post a private message to our GUI thread; no pointer
+                // payload or borrowed data is passed.
+                if unsafe { PostMessageW(app.host, VIRTUAL_EVENT, 0, 0) } != 0 {
+                    pending.set(true);
+                }
+            }
+        });
+    });
+}
+
 /// Frozen workspace for an explicitly enabled, single-window maximize session.
 struct VirtualMaximize {
     monitor: HMONITOR,
@@ -383,6 +469,8 @@ struct VirtualMaximize {
     phase: MaximizePhase,
     attempts: Vec<Instant>,
     completed: u32,
+    events: Option<WindowEvents>,
+    timer_interval: u32,
 }
 
 enum MaximizePhase {
@@ -582,6 +670,7 @@ impl App {
             // SAFETY: timer belongs to the GUI thread's own window.
             unsafe { KillTimer(self.host, VIRTUAL_TIMER) };
         }
+        EVENT_PENDING.with(|pending| pending.set(false));
         set_text(self.virtual_status, "Virtual maximize: off");
     }
 
@@ -597,9 +686,11 @@ impl App {
         let display = target.display()?;
         let ppi = display.ppi(self.physical_inches()?)?;
         // SAFETY: timer is registered on our own live GUI window.
-        if unsafe { SetTimer(self.host, VIRTUAL_TIMER, 250, None) } == 0 {
+        if unsafe { SetTimer(self.host, VIRTUAL_TIMER, IDLE_INTERVAL, None) } == 0 {
             return Err(last_error("Cannot start virtual maximize timer"));
         }
+        let events = WindowEvents::subscribe(target);
+        let event_driven = events.is_some();
         self.virtual_max = Some(VirtualMaximize {
             monitor: display.handle,
             host: display.bounds,
@@ -608,8 +699,11 @@ impl App {
             phase: MaximizePhase::Ready,
             attempts: Vec::new(),
             completed: 0,
+            events,
+            timer_interval: IDLE_INTERVAL,
         });
-        set_text(self.virtual_status, "Virtual maximize: on (selected window)");
+        let mode = if event_driven { "events" } else { "timer fallback" };
+        set_text(self.virtual_status, &format!("Virtual maximize: on ({mode})"));
         Ok("Use the selected window's normal maximize button. Restore ends the session.".into())
     }
 
@@ -648,7 +742,15 @@ impl App {
                 session.completed = session.completed.saturating_add(1);
                 set_text(
                     self.virtual_status,
-                    &format!("Virtual maximize: on ({} successful)", session.completed),
+                    &format!(
+                        "Virtual maximize: on ({} successful; {})",
+                        session.completed,
+                        if session.events.is_some() {
+                            "events"
+                        } else {
+                            "timer fallback"
+                        }
+                    ),
                 );
                 return Ok(());
             }
@@ -707,6 +809,25 @@ impl App {
         Ok(())
     }
 
+    fn adjust_virtual_timer(&mut self) -> Result<(), String> {
+        let Some(session) = self.virtual_max.as_mut() else {
+            return Ok(());
+        };
+        let interval = if matches!(session.phase, MaximizePhase::Ready) {
+            IDLE_INTERVAL
+        } else {
+            TRANSITION_INTERVAL
+        };
+        if interval != session.timer_interval {
+            // SAFETY: replacing our own timer ID on the GUI thread is supported.
+            if unsafe { SetTimer(self.host, VIRTUAL_TIMER, interval, None) } == 0 {
+                return Err(last_error("Cannot update virtual maximize timer"));
+            }
+            session.timer_interval = interval;
+        }
+        Ok(())
+    }
+
     fn check_virtual(&mut self) {
         if self.virtual_max.is_some()
             && self.matte.is_some()
@@ -717,7 +838,7 @@ impl App {
         {
             self.disable_matte(true);
         }
-        if let Err(error) = self.virtual_tick() {
+        if let Err(error) = self.virtual_tick().and_then(|()| self.adjust_virtual_timer()) {
             self.disable_virtual();
             self.disable_matte(true);
             set_text(self.virtual_status, &format!("Virtual maximize: stopped - {error}"));
@@ -973,6 +1094,17 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = slot.as_mut() {
                         app.disable_matte(true);
                         app.message("Matte off. Window size unchanged.");
+                    }
+                }
+            });
+            return 0;
+        }
+        VIRTUAL_EVENT => {
+            EVENT_PENDING.with(|pending| pending.set(false));
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        app.check_virtual();
                     }
                 }
             });
