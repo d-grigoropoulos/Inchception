@@ -419,7 +419,8 @@ fn window_choices() -> Result<Vec<WindowChoice>, String> {
     if unsafe { EnumWindows(Some(collect_window), (&raw mut choices) as LPARAM) } == 0 {
         return Err(last_error("Cannot list open windows"));
     }
-    choices.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| (a.hwnd as usize).cmp(&(b.hwnd as usize))));
+    // Compute case-folded titles once per row rather than on every comparison.
+    choices.sort_by_cached_key(|choice| (choice.title.to_lowercase(), choice.hwnd as usize));
     Ok(choices)
 }
 
@@ -602,7 +603,7 @@ impl App {
         let geometry = if let Some(bounds) = frozen {
             Ok(bounds)
         } else {
-            self.display().and_then(|display| {
+            self.preview_display().and_then(|display| {
                 let region = self.region_for(&display)?;
                 Ok((display.bounds, region))
             })
@@ -708,6 +709,17 @@ impl App {
             target.display()
         } else {
             Display::of(self.host)
+        }
+    }
+
+    fn preview_display(&self) -> Result<Display, String> {
+        if let Some(target) = self.target.as_ref() {
+            if !target.valid() || !resizable_window(target.hwnd) {
+                return Err("Target closed or is no longer a resizable window.".into());
+            }
+            Display::geometry_of(target.hwnd)
+        } else {
+            Display::geometry_of(self.host)
         }
     }
 
@@ -1207,7 +1219,10 @@ impl App {
             return;
         }
         workspace.tick();
-        set_text(self.workspace_status, &workspace.status());
+        let status = workspace.status();
+        if text(self.workspace_status) != status {
+            set_text(self.workspace_status, &status);
+        }
     }
 
     fn disable_matte(&mut self, reveal: bool) {
@@ -1264,7 +1279,11 @@ impl App {
             workspace.active() && workspace.display_unchanged()
         } else {
             self.target.as_ref().is_some_and(|target| {
-                target.display().is_ok_and(|display| display.bounds == matte.host)
+                target.valid() && resizable_window(target.hwnd)
+                    && Display::geometry_of(target.hwnd).is_ok_and(|display| display.bounds == matte.host
+                        && matte.region.x >= display.work.left && matte.region.y >= display.work.top
+                        && i64::from(matte.region.x) + i64::from(matte.region.width) <= i64::from(display.work.right)
+                        && i64::from(matte.region.y) + i64::from(matte.region.height) <= i64::from(display.work.bottom))
                     && frame_matches(target.hwnd, matte.region)
             })
         };
@@ -1553,7 +1572,7 @@ unsafe extern "system" fn window_proc(
             // The parent paint routine fills the entire invalid region.
             return 1;
         }
-        WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
+        WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
             APP.with(|slot| {
                 if let Ok(slot) = slot.try_borrow() {
                     if let Some(app) = slot.as_ref() {
@@ -1712,6 +1731,8 @@ unsafe extern "system" fn window_proc(
                             app.message(&report.unwrap_or_else(|e| e));
                             // SAFETY: restore our own control panel without relying on gestures.
                             unsafe { ShowWindow(app.host, SW_RESTORE) };
+                            app.sync_mode_buttons();
+                            app.update_preview();
                         }
                     }
                 }
@@ -1726,6 +1747,8 @@ unsafe extern "system" fn window_proc(
                         app.message(&report.unwrap_or_else(|e| e));
                         // SAFETY: reveal our own control window even without matte.
                         unsafe { ShowWindow(app.host, SW_RESTORE) };
+                        app.sync_mode_buttons();
+                        app.update_preview();
                     }
                 }
             });
@@ -1737,7 +1760,10 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = slot.as_mut() {
                         if wparam == FIT_TIMER {
                             app.check_fit();
-                        } else if app.matte.is_none() {
+                            app.update_preview();
+                        } else if app.matte.is_none() && unsafe { IsIconic(app.host) == 0 } {
+                            // Refresh cosmetics only when the panel can be seen.
+                            // The independent workspace/virtual/matte timers still run.
                             let _ = app.refresh_windows();
                             app.update_preview();
                         }
@@ -1753,6 +1779,7 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = slot.as_mut() {
                         app.check_workspace();
                         app.sync_mode_buttons();
+                        if app.workspace.is_none() { app.update_preview(); }
                     }
                 }
             });
@@ -1764,6 +1791,7 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = slot.as_mut() {
                         app.disable_matte(true);
                         app.sync_mode_buttons();
+                        app.update_preview();
                         app.message("Matte off. Window size unchanged.");
                     }
                 }
@@ -1777,6 +1805,7 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = slot.as_mut() {
                         app.check_virtual();
                         app.sync_mode_buttons();
+                        if app.virtual_max.is_none() { app.update_preview(); }
                     }
                 }
             });
@@ -1788,6 +1817,7 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = slot.as_mut() {
                         app.check_virtual();
                         app.sync_mode_buttons();
+                        if app.virtual_max.is_none() { app.update_preview(); }
                     }
                 }
             });
@@ -1799,6 +1829,7 @@ unsafe extern "system" fn window_proc(
                     if let Some(app) = slot.as_mut() {
                         app.check_matte();
                         app.sync_mode_buttons();
+                        if app.matte.is_none() { app.update_preview(); }
                     }
                 }
             });
@@ -1808,6 +1839,13 @@ unsafe extern "system" fn window_proc(
             APP.with(|slot| {
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
+                        if message == WM_SETTINGCHANGE {
+                            windows_theme::apply(hwnd, app.appearance_mode);
+                        }
+                        if message == WM_DISPLAYCHANGE && app.pending_fit.is_some() {
+                            app.cancel_fit();
+                            app.message("Display changed during fit. Restore the selected window and retry.");
+                        }
                         if app.workspace.as_ref().is_some_and(|workspace| {
                             workspace.active() && (message == WM_DISPLAYCHANGE || !workspace.display_unchanged())
                         }) {
@@ -1822,10 +1860,24 @@ unsafe extern "system" fn window_proc(
                             app.message("Display geometry changed. Fit again before enabling.");
                         }
                         if app.matte.is_some() {
-                            app.disable_matte(true);
-                            app.message("Matte removed after display or system settings changed.");
+                            if message == WM_DISPLAYCHANGE {
+                                app.disable_matte(true);
+                                app.message("Matte removed after display geometry changed.");
+                            } else {
+                                // Theme/other settings changes need not end a valid matte.
+                                app.check_matte();
+                            }
                         }
+                        app.sync_mode_buttons();
+                        app.update_preview();
                     }
+                }
+            });
+        }
+        WM_MOVE => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() { app.update_preview(); }
                 }
             });
         }
@@ -2160,20 +2212,7 @@ pub fn run() -> Result<(), String> {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            if matches!(msg.message, WM_COMMAND | WM_TIMER | WM_DISPLAYCHANGE | WM_MOVE | WM_SETTINGCHANGE) {
-                APP.with(|slot| {
-                    if let Ok(mut slot) = slot.try_borrow_mut() {
-                        if let Some(app) = slot.as_mut() {
-                            app.sync_mode_buttons();
-                            if msg.message != WM_TIMER || msg.wParam == LIST_TIMER {
-                                app.update_preview();
-                            }
-                        }
-                    }
-                });
-            } else if msg.message == WM_HOTKEY || msg.message == VIRTUAL_EVENT || msg.message == windows_matte::RESTORE_EVENT {
-                APP.with(|slot| { if let Ok(slot) = slot.try_borrow() { if let Some(app) = slot.as_ref() { app.sync_mode_buttons(); } } });
-            }
+
         }
     }
 }

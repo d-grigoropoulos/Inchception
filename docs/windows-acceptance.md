@@ -50,3 +50,7 @@ Record each test as Pass, Fail or Not tested, plus observed behavior and screens
 ## Recorded results
 
 [2026-12-10 user-reported manual acceptance](windows-test-results-2026-12-10.md): 14 of 17 shorter checklist items passed, 3 untested, zero reported failures. This does not mark the entire detailed checklist above as passed.
+
+## Deferred regression checks for the responsiveness pass
+
+In the next local acceptance phase, verify preview updates on typing, selection, panel movement and display changes; reopening a minimized panel refreshes the list; workspace and virtual maximize remain active when the panel is minimized; system theme changes do not suppress work-area safety checks; unrelated settings changes do not remove an otherwise valid matte; actual display changes cancel pending fit and remove matte. Record results separately from the earlier 14 reported passes. No additional tests were run for this pass.

@@ -263,11 +263,13 @@ impl Workspace {
             }
             let mut process = 0;
             let thread = unsafe { GetWindowThreadProcessId(hwnd, &mut process) };
-            if thread == 0 || moving(thread) { continue; }
+            if thread == 0 { continue; }
             if let Some(entry) = self.managed.iter_mut().find(|entry| entry.target.hwnd == hwnd) {
+                // apply revalidates the target and checks for active drag/resize.
                 if entry.apply(self.region).is_err() { self.skipped += 1; }
                 continue;
             }
+            if moving(thread) { continue; }
             let needs_change = unsafe { IsZoomed(hwnd) != 0 } || rect_of(hwnd)
                 .is_ok_and(|r| confine_rect(r, self.region) != Some(r));
             if !needs_change { continue; }

@@ -24,7 +24,17 @@ pub struct Display {
 }
 
 impl Display {
+    /// Read full monitor identity for calibration and explicit actions.
     pub fn of(hwnd: HWND) -> Result<Self, String> {
+        Self::read(hwnd, true)
+    }
+
+    /// Lightweight live geometry read. Never use this for EDID or calibration.
+    pub fn geometry_of(hwnd: HWND) -> Result<Self, String> {
+        Self::read(hwnd, false)
+    }
+
+    fn read(hwnd: HWND, include_identity: bool) -> Result<Self, String> {
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
         // SAFETY: monitor and display handles are opaque. Both output structs have
@@ -41,8 +51,9 @@ impl Display {
                 .map_err(|_| "Invalid display height")?;
             let mut interface = None;
             let mut active = 0;
+            // Avoid display-device enumeration on frequent preview/watchdog calls.
             // EDD_GET_DEVICE_INTERFACE_NAME = 1; the path is opaque, never parsed.
-            for index in 0..64 {
+            for index in 0..if include_identity { 64 } else { 0 } {
                 let mut device = DISPLAY_DEVICEW {
                     cb: size_of::<DISPLAY_DEVICEW>() as u32,
                     ..Default::default()
