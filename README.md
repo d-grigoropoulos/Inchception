@@ -80,7 +80,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-See [AGENTS.md](AGENTS.md) for contributor and coding-agent guidance. This is a personal project; no distribution license has been selected.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines. This is a personal project; no distribution license has been selected.
 
 ## Physical calibration and accuracy
 
