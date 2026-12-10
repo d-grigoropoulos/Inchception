@@ -20,7 +20,7 @@ The initial implementation manages real application windows rather than emulatin
 - Optionally mask unused display areas with black overlays.
 - Keep resource usage low: event-driven operation, no continuous rendering when idle, and no unnecessary background polling.
 - Keep all settings local; no account, telemetry, network service or commercial features.
-- Build Windows first while keeping geometry, configuration and interfaces portable to macOS.
+- Support Windows and macOS only; implement Windows first and macOS second. Linux is out of scope.
 - Prefer simple, documented OS APIs and narrowly scoped unsafe code over drivers or unsupported system modifications.
 - Never trap the user: always provide an emergency exit, even with overlays or cursor confinement enabled.
 
@@ -259,7 +259,7 @@ Acceptance: eligible ordinary windows remain within the region when policy is en
 - Unit tests: reference geometry, target equal to host, invalid inputs (zero, negative, NaN/infinity), different aspect ratios, oversize requests, odd-pixel rounding, negative origins, scaling and partition of overlay rectangles without gaps or overlaps.
 - State tests: repeated Apply/Restore, partial failures, closed/replaced windows, changed monitors and stale events.
 - Manual native tests: 100/125/150/200% Windows scaling, normal/maximized windows, minimum-size constraints, multiple monitors, protected/elevated targets, taskbar, restart/exit, fullscreen, sleep/wake. Later: macOS Retina/non-Retina, Accessibility denied/revoked, Spaces and Dock.
-- CI: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build` on Windows. Add macOS checks when the native adapter exists. Pure core tests may also run on Linux if target gating permits.
+- CI: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build` on Windows and macOS only. Native macOS integration is a later milestone.
 - Native window behavior must be tested on a real host; CI compile/test success does not establish overlay behavior or fullscreen compatibility.
 - Performance targets (to measure, not established results): near-zero idle CPU, no continuous capture/render loop, responsive controls, and minimal dependencies. Choose memory/latency budgets after the prototype is measured.
 
@@ -297,15 +297,31 @@ Local builds are a first-class requirement. GitHub Actions is an optional additi
 
 - Install stable Rust using [rustup](https://rustup.rs/). The initial crate uses Rust 2024 edition (minimum Rust 1.85).
 - On Windows, install the Visual Studio Build Tools with Desktop development with C++ (MSVC and Windows SDK). On macOS, install the Xcode command line tools with `xcode-select --install`.
-- Build on the target operating system for native integration. The portable geometry core and CLI can also be built on Linux.
+- Build locally on Windows or macOS. Linux is not a supported target or CI platform. The standard Windows checkout location is `C:\Development\Inchception`; on macOS, use `~/Development/Inchception`.
 - Keep Cargo.lock committed; use `--locked` for repeatable builds. The initial prototype has no external dependencies. Future native dependencies may require an initial download; do not require a network service at runtime.
 - No administrator rights, custom drivers, installer or GitHub Actions are needed to run the initial executable.
 
-From a local terminal:
+Windows (PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Force -Path 'C:\Development'
+Set-Location 'C:\Development'
+git clone https://github.com/d-grigoropoulos/Inchception.git
+Set-Location 'C:\Development\Inchception'
+```
+
+macOS (Terminal):
 
 ```sh
+mkdir -p ~/Development
+cd ~/Development
 git clone https://github.com/d-grigoropoulos/Inchception.git
 cd Inchception
+```
+
+For an existing checkout, move the repository directory (including `.git`) rather than cloning over or deleting uncommitted work. Run the following build commands from the checkout root:
+
+```sh
 cargo build --locked
 cargo test --locked
 cargo fmt --check
@@ -316,4 +332,4 @@ cargo build --release --locked
 
 The example prints a centered 2234 × 1257 pixel region at (803, 451). The first CLI is a geometry calculator only; native resizing and GUI are separate M1 tasks.
 
-Run the release executable directly on Windows with `.\target\release\inchception.exe 3840 2160 55 32`, or on macOS/Linux with `./target/release/inchception 3840 2160 55 32`. Test window placement on a real Windows host once the platform adapter exists.
+Run the release executable directly on Windows with `.\target\release\inchception.exe 3840 2160 55 32`, or on macOS with `./target/release/inchception 3840 2160 55 32`. Test window placement on a real Windows host once the platform adapter exists.
