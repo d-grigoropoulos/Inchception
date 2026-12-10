@@ -70,7 +70,13 @@ impl Matte {
         // string lives until Drop; the stock brush is system-owned. Register the
         // emergency hotkey before creating any overlay, and roll back on every error.
         unsafe {
-            if RegisterHotKey(owner, HOTKEY, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'M')) == 0 {
+            if RegisterHotKey(
+                owner,
+                HOTKEY,
+                MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                u32::from(b'M'),
+            ) == 0
+            {
                 return Err(error("Cannot register Ctrl+Alt+M; matte not enabled"));
             }
             matte.registered = true;
@@ -87,7 +93,11 @@ impl Matte {
             }
             for (r, width, height) in dimensions {
                 let hwnd = CreateWindowExW(
-                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                    WS_EX_TOPMOST
+                        | WS_EX_TOOLWINDOW
+                        | WS_EX_NOACTIVATE
+                        | WS_EX_LAYERED
+                        | WS_EX_TRANSPARENT,
                     matte.class.as_ptr(),
                     wide("").as_ptr(),
                     WS_POPUP,
@@ -107,7 +117,16 @@ impl Matte {
                 if SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) == 0 {
                     return Err(error("Cannot set matte opacity"));
                 }
-                if SetWindowPos(hwnd, HWND_TOPMOST, r.x, r.y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW) == 0 {
+                if SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    r.x,
+                    r.y,
+                    width,
+                    height,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                ) == 0
+                {
                     return Err(error("Cannot position matte strip"));
                 }
             }

@@ -156,7 +156,6 @@ fn physical_readout_matches_pixel_density() {
     assert!((diagonal - 1920.0_f64.hypot(1080.0) / 92.0).abs() < 1e-10);
 }
 
-
 #[test]
 fn matte_covers_only_unused_pixels() {
     use inchception::geometry::matte_strips;
@@ -175,7 +174,10 @@ fn matte_covers_only_unused_pixels() {
         i64::from(a.x.max(b.x)) < right(a).min(right(b))
             && i64::from(a.y.max(b.y)) < bottom(a).min(bottom(b))
     };
-    assert_eq!(strips.iter().copied().map(area).sum::<u64>() + area(region), area(host));
+    assert_eq!(
+        strips.iter().copied().map(area).sum::<u64>() + area(region),
+        area(host)
+    );
     for (i, &strip) in strips.iter().enumerate() {
         assert!(!overlap(strip, region));
         assert!(strips[..i].iter().all(|&other| !overlap(strip, other)));
@@ -189,7 +191,13 @@ fn matte_handles_full_size_and_invalid_regions() {
     assert_eq!(matte_strips(HOST, Rect { x: -1, ..HOST }), None);
     assert_eq!(matte_strips(HOST, Rect { width: 0, ..HOST }), None);
     assert_eq!(
-        matte_strips(Rect { x: i32::MAX, ..HOST }, HOST),
+        matte_strips(
+            Rect {
+                x: i32::MAX,
+                ..HOST
+            },
+            HOST
+        ),
         None
     );
 }

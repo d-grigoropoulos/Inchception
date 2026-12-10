@@ -3,10 +3,10 @@
 use inchception::geometry::{
     FrameInsets, Rect, calibrated_diagonal, centered_region, physical_dimensions,
 };
-#[path = "windows_monitor.rs"]
-mod windows_monitor;
 #[path = "windows_matte.rs"]
 mod windows_matte;
+#[path = "windows_monitor.rs"]
+mod windows_monitor;
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use windows_matte::Matte;
@@ -522,7 +522,9 @@ impl App {
             return;
         };
         let valid = self.target.as_ref().is_some_and(|target| {
-            target.display().is_ok_and(|display| display.bounds == matte.host)
+            target
+                .display()
+                .is_ok_and(|display| display.bounds == matte.host)
                 && frame_matches(target.hwnd, matte.region)
         });
         if !valid {
