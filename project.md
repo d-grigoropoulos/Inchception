@@ -417,3 +417,7 @@ Local screenshot confirms the settings GUI launched after the E0716 correction a
 ## 34. Shared Apple-inspired interface direction
 
 User prefers Apple aesthetics and wants a unified interface across Windows/macOS. Adopt the shared design contract in `docs/interface.md`: common heading, Workspace left, Applications right, advanced display settings, status. Windows first pass rearranges existing controls and consolidates paired workspace/matte/virtual-maximize buttons into state-aware actions with authoritative-state label refresh. macOS adopts the same hierarchy and adds a read-only live app list and explicit save-default action; feature parity remains pending. Preserve native accessibility, system fonts and platform window-management adapters. No shared rendering dependency or hosted builds. Both UI changes need local visual and functional testing.
+
+## 35. Apple-inspired visual implementation
+
+Replace bare Windows control layout with grouped cards, rounded owner-drawn buttons, dynamic geometry preview and a collapsible calibration section. Native inputs, keyboard focus, emergency restore paths and window-management adapters are retained. The macOS interface follows the same composition. System colors and native text remain the default rather than an independent forced dark theme. Windows testing comes first; no compilation, lint or test run outside local machines.

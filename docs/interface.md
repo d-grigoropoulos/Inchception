@@ -15,3 +15,7 @@ Use platform-native fonts (Segoe UI on Windows, system font on Mac), shared icon
 ## Incremental implementation
 
 Both adapters follow the same layout contract, but render native controls. This is not a shared renderer or complete feature parity. Windows remains the reference for local behavior testing; macOS currently lists running applications for reference and confines the focused window only. Its resolution presets, single-window fitting, calibration and virtual maximize are future parity work. Windows retains all existing functionality. The graphical preview, collapsible advanced settings, refined app icons and full visual theme are future refinements after local validation. All builds and UI testing remain local.
+
+## Implemented visual pass
+
+Windows now paints rounded native settings cards, owner-drawn native buttons (with keyboard focus cues and system colors), and a scaled black/cyan monitor preview computed by the same geometry used for fitting. Advanced calibration controls are collapsed by default; expansion resizes the panel. Keep native input controls and the application list, including stable window identity. The Mac version uses the same composition and native AppKit controls. The app list still has platform-specific functionality and per-window app icons are not implemented. Local acceptance required.

@@ -180,3 +180,5 @@ Build locally with `bash macos/build.sh`, then `open target/macos/Inchception.ap
 ## Shared interface direction
 
 Windows and macOS now follow the same Apple-inspired Workspace / Applications layout. Windows is the reference for current functional testing. The Mac app list is informational until single-window fitting is implemented. See [shared interface design](docs/interface.md) for the UI contract and remaining platform differences. Local verification pending.
+
+The Windows interface includes a live graphical workspace preview, rounded settings groups, simplified mode buttons and expandable advanced calibration. See [interface design](docs/interface.md). Local visual and functional testing pending.

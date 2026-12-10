@@ -158,6 +158,40 @@ final class MattePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+// Presentation-only monitor schematic. Geometry is expressed as a fraction of the display.
+final class WorkspacePreview: NSView {
+    var aspect: CGFloat = 16.0 / 9.0 { didSet { needsDisplay = true } }
+    var fraction: CGFloat = 0 { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard aspect > 0, fraction > 0, fraction <= 1 else { return }
+        let available = bounds.insetBy(dx: 4, dy: 4)
+        guard available.width > 0, available.height > 0 else { return }
+        let width = min(available.width, available.height * aspect)
+        let height = width / aspect
+        let outer = NSRect(x: available.midX - width/2, y: available.midY - height/2, width: width, height: height)
+        NSColor(red: 8/255, green: 9/255, blue: 11/255, alpha: 1).setFill()
+        NSBezierPath(roundedRect: outer, xRadius: 5, yRadius: 5).fill()
+        let inner = outer.insetBy(dx: width * (1-fraction)/2, dy: height * (1-fraction)/2)
+        NSColor(red: 0, green: 220/255, blue: 233/255, alpha: 1).setStroke()
+        let line = NSBezierPath(roundedRect: inner, xRadius: 1, yRadius: 1)
+        line.lineWidth = 1.5
+        line.stroke()
+    }
+}
+
+final class SettingsCard: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
+        path.fill()
+        NSColor.separatorColor.setStroke()
+        path.lineWidth = 1
+        path.stroke()
+    }
+}
+
 final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var controls: NSWindow!
     private let displays = NSPopUpButton()
@@ -169,6 +203,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let start = NSButton(title: "Enable workspace", target: nil, action: nil)
     private let restore = NSButton(title: "Restore", target: nil, action: nil)
     private let permission = NSButton(title: "Grant Accessibility access", target: nil, action: nil)
+    private let diagram = WorkspacePreview()
+    private var advancedPanel: NSView?
+    private let advancedButton = NSButton(title: "Advanced display settings  ▸", target: nil, action: nil)
     private let appList = NSTextView()
     private var appListTimer: Timer?
     private let menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -211,6 +248,18 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             stack.spacing = 12
             return stack
         }
+        func card(_ content: NSStackView) -> SettingsCard {
+            let panel = SettingsCard()
+            content.translatesAutoresizingMaskIntoConstraints = false
+            panel.addSubview(content)
+            NSLayoutConstraint.activate([
+                content.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 14),
+                content.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -14),
+                content.topAnchor.constraint(equalTo: panel.topAnchor, constant: 12),
+                content.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -12)
+            ])
+            return panel
+        }
         let header = heading("Inchception")
         let subtitle = NSTextField(labelWithString: "A screen within a screen.")
         subtitle.textColor = .secondaryLabelColor
@@ -236,8 +285,17 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controlsButtons.orientation = .horizontal
         let workspaceHelp = NSTextField(wrappingLabelWithString: "Focused windows are confined on mouse release. Native fullscreen Spaces are excluded.")
         workspaceHelp.textColor = .secondaryLabelColor
-        let left = column([heading("Workspace"), grid, settingsButtons, preview, matteOption, controlsButtons,
-                           workspaceHelp, heading("Advanced display settings"), permission])
+        diagram.heightAnchor.constraint(equalToConstant: 105).isActive = true
+        let left = column([heading("Workspace"), grid, diagram, preview, settingsButtons, controlsButtons,
+                           matteOption, workspaceHelp])
+        start.keyEquivalent = "\r"
+        advancedButton.target = self
+        advancedButton.action = #selector(toggleAdvanced)
+        advancedButton.bezelStyle = .rounded
+        let advancedContent = column([permission])
+        let advanced = card(advancedContent)
+        advancedPanel = advanced
+        advanced.isHidden = true
         let scroll = NSScrollView()
         scroll.borderType = .bezelBorder
         scroll.hasVerticalScroller = true
@@ -253,12 +311,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appsHelp = NSTextField(wrappingLabelWithString: "Open applications are shown for reference. Workspace mode follows the focused window; manual single-window fitting is not yet available on macOS.")
         appsHelp.textColor = .secondaryLabelColor
         let right = column([heading("Applications"), NSTextField(labelWithString: "Open applications · auto-refresh"), scroll, refreshApps, appsHelp])
-        let columns = NSStackView(views: [left, right])
+        let columns = NSStackView(views: [card(left), card(right)])
         columns.orientation = .horizontal
         columns.alignment = .top
         columns.distribution = .fillEqually
         columns.spacing = 28
-        let stack = column([header, subtitle, columns, status])
+        let stack = column([header, subtitle, columns, advancedButton, advanced, status])
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
@@ -271,12 +329,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
             columns.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: right.widthAnchor),
+            diagram.widthAnchor.constraint(equalTo: left.widthAnchor),
+            advancedButton.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            advanced.widthAnchor.constraint(equalTo: stack.widthAnchor),
             appsHelp.widthAnchor.constraint(equalTo: right.widthAnchor),
             workspaceHelp.widthAnchor.constraint(equalTo: left.widthAnchor),
             preview.widthAnchor.constraint(equalTo: left.widthAnchor),
             status.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
-        controls.setContentSize(NSSize(width: 850, height: 560))
+        controls.setContentSize(NSSize(width: 850, height: 620))
         refreshApplicationList()
         appListTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             if self?.controls.isVisible == true { self?.refreshApplicationList() }
@@ -327,6 +388,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.updatePreview()
         }
         updateControls()
+    }
+
+    @objc func toggleAdvanced() {
+        guard let panel = advancedPanel else { return }
+        panel.isHidden.toggle()
+        advancedButton.title = panel.isHidden ? "Advanced display settings  ▸" : "Advanced display settings  ▾"
     }
 
     @objc func refreshApplicationList() {
@@ -394,10 +461,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !running, let screen = chosenScreen(),
               let host = Double(physical.stringValue), let target = Double(desired.stringValue),
               host.isFinite, target.isFinite, host > 0, target > 0, target < host else {
+            diagram.fraction = 0
             preview.stringValue = "Enter a valid physical and target size."
             return
         }
         let ratio = target / host
+        diagram.aspect = screen.frame.width / screen.frame.height
+        diagram.fraction = CGFloat(ratio)
         let w = Int((screen.frame.width * ratio).rounded())
         let h = Int((screen.frame.height * ratio).rounded())
         preview.stringValue = "\(w) × \(h) logical points · \(String(format: "%.2f", ratio * 100))% of display"
