@@ -471,3 +471,7 @@ User explicitly deferred multi-monitor work, requested UI focus, and designated 
 ## 46. First local macOS build feedback
 
 User's MacBook Air successfully compiled the Rust release helper and main Swift application (one AXUIElement cast warning). The icon generator failed because NSBitmapImageRep requires isPlanar. Specify false for the interleaved RGBA bitmap and parenthesize the type-ID-guarded AXUIElement cast. Bundle generation did not finish in the reported build. Retry locally; no hosted builds or verified successful bundle yet.
+
+## General guidance — Canon
+
+Read [Canon AGENTS.md](https://github.com/d-grigoropoulos/canon/blob/main/AGENTS.md) for shared ecosystem guidance before project work. This application-specific AGENTS.md records local goals, architecture, decisions, progress, verification and handoff; reference shared rules rather than duplicating them. Respect approved pinned standards, distinguish drafts, and report conflicts or access failures.
