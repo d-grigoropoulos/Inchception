@@ -734,7 +734,7 @@ impl App {
             if GetClientRect(self.host, &mut client) == 0 {
                 return Err(last_error("Cannot read ruler space"));
             }
-            let margin = 16 * self.scale / 96;
+            let margin = 20 * self.scale / 96;
             let available = (client.right - 2 * margin).min(344 * self.scale / 96).min(display.bounds.width as i32);
             if available < 20 {
                 return Err("Not enough space to draw a ruler.".into());
@@ -746,7 +746,7 @@ impl App {
                 self.bar,
                 null_mut(),
                 margin,
-                338 * self.scale / 96,
+                495 * self.scale / 96,
                 pixels,
                 (5 * self.scale / 96).max(3),
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
@@ -1128,7 +1128,28 @@ impl App {
         }
     }
 
+    fn sync_mode_buttons(&self) {
+        // Buttons reflect authoritative session state, including watchdog and hotkey changes.
+        for (id, label) in [
+            (WORKSPACE_ON, if self.workspace.is_some() { "Restore workspace" } else { "Enable workspace" }),
+            (MATTE_ON, if self.matte.is_some() { "Remove black matte" } else { "Enable black matte" }),
+            (VIRTUAL_ON, if self.virtual_max.is_some() { "Disable virtual maximize" } else { "Enable virtual maximize" }),
+        ] {
+            // SAFETY: child controls are owned by this GUI thread.
+            let button = unsafe { GetDlgItem(self.host, id as i32) };
+            if !button.is_null() && text(button) != label {
+                set_text(button, label);
+            }
+        }
+    }
+
     fn action(&mut self, id: usize) -> Result<String, String> {
+        let id = match id {
+            WORKSPACE_ON if self.workspace.is_some() => WORKSPACE_OFF,
+            MATTE_ON if self.matte.is_some() => MATTE_OFF,
+            VIRTUAL_ON if self.virtual_max.is_some() => VIRTUAL_OFF,
+            _ => id,
+        };
         if self.pending_fit.is_some() && id != RESTORE {
             return Err("Wait for the selected window to finish restoring, or click Restore.".into());
         }
@@ -1251,7 +1272,7 @@ impl App {
         // the same HWND; otherwise Drop could remove the new target's marker.
         self.target = None;
         self.clear_ruler();
-        set_text(self.selected, "No target selected");
+        set_text(self.selected, "No window selected");
         let target = Target::capture(self.host, hwnd)?;
         let display = target.display()?;
         set_text(self.selected, &format!("Target: {}", text(target.hwnd)));
@@ -1610,7 +1631,7 @@ pub fn run() -> Result<(), String> {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             850 * scale / 96,
-            640 * scale / 96,
+            680 * scale / 96,
             null_mut(),
             null_mut(),
             instance,
@@ -1627,10 +1648,21 @@ pub fn run() -> Result<(), String> {
         };
         let prefs = Preferences::load().unwrap_or_default();
         let physical_label = prefs.physical.to_string();
-        add("STATIC", "Physical monitor (inches):", 0, 0, (16, 16, 235, 24))?;
-        let physical = add("EDIT", &physical_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (250, 14, 110, 26))?;
-        add("STATIC", "Workspace size / resolution:", 0, 0, (16, 52, 235, 24))?;
-        let size_mode = add("COMBOBOX", "", SIZE_MODE, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (16, 78, 344, 300))?;
+        let heading = UiFont(CreateFontW(
+            -(17 * scale / 96), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0,
+            wide("Segoe UI").as_ptr(),
+        ));
+        let section = |label: &str, bounds: (i32, i32, i32, i32)| {
+            control(host, "STATIC", label, 0, 0, bounds, (scale, heading.0))
+        };
+        section("Inchception", (20, 12, 340, 25))?;
+        add("STATIC", "A screen within a screen.", 0, 0, (20, 40, 350, 22))?;
+        section("Workspace", (20, 75, 340, 28))?;
+        section("Applications", (390, 75, 420, 28))?;
+        add("STATIC", "Physical display (inches)", 0, 0, (20, 109, 210, 24))?;
+        let physical = add("EDIT", &physical_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (248, 105, 112, 28))?;
+        add("STATIC", "Workspace size", 0, 0, (20, 143, 240, 24))?;
+        let size_mode = add("COMBOBOX", "", SIZE_MODE, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (20, 168, 340, 300))?;
         let mut selected_mode = 0;
         let mut desired_value = 32.0;
         let (mut width_value, mut height_value) = (1920, 1080);
@@ -1656,40 +1688,38 @@ pub fn run() -> Result<(), String> {
         let desired_label = desired_value.to_string();
         let width_label = width_value.to_string();
         let height_label = height_value.to_string();
-        add("STATIC", "Inches:", 0, 0, (16, 116, 62, 24))?;
-        let desired = add("EDIT", &desired_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (78, 112, 66, 26))?;
-        add("STATIC", "Pixels:", 0, 0, (154, 116, 54, 24))?;
-        let pixel_width = add("EDIT", &width_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (207, 112, 65, 26))?;
-        add("STATIC", "x", 0, 0, (275, 116, 12, 24))?;
-        let pixel_height = add("EDIT", &height_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 112, 70, 26))?;
-        add("BUTTON", "Save as PC default", SAVE_DEFAULT, WS_TABSTOP, (16, 150, 170, 32))?;
-        add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (190, 150, 170, 32))?;
-        add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (16, 196, 170, 32))?;
-        add("BUTTON", "Disable workspace", WORKSPACE_OFF, WS_TABSTOP, (190, 196, 170, 32))?;
-        let workspace_status = add("STATIC", "Workspace: off", 0, 0, (16, 234, 350, 44))?;
-        let source = add("STATIC", "Size source: manual / local default", 0, 0, (16, 282, 350, 28))?;
-        let ruler_label = add("STATIC", "Show ruler on target monitor.", 0, 0, (16, 310, 350, 26))?;
-        let bar = add("STATIC", "", 0, BLACK_RECT, (16, 338, 1, 5))?;
+        add("STATIC", "Inches", 0, 0, (20, 207, 54, 24))?;
+        let desired = add("EDIT", &desired_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (77, 203, 65, 28))?;
+        add("STATIC", "Pixels", 0, 0, (154, 207, 48, 24))?;
+        let pixel_width = add("EDIT", &width_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (207, 203, 65, 28))?;
+        add("STATIC", "x", 0, 0, (276, 207, 12, 24))?;
+        let pixel_height = add("EDIT", &height_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 203, 70, 28))?;
+        add("BUTTON", "Save as default", SAVE_DEFAULT, WS_TABSTOP, (20, 243, 164, 32))?;
+        add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (196, 243, 164, 32))?;
+        add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (20, 287, 340, 36))?;
+        let workspace_status = add("STATIC", "Workspace: off", 0, 0, (20, 365, 340, 42))?;
+        section("Advanced display settings", (20, 413, 340, 28))?;
+        let source = add("STATIC", "Size source: manual / local default", 0, 0, (20, 444, 340, 24))?;
+        let ruler_label = add("STATIC", "Show ruler on target monitor.", 0, 0, (20, 469, 340, 24))?;
+        let bar = add("STATIC", "", 0, BLACK_RECT, (20, 495, 1, 5))?;
         ShowWindow(bar, SW_HIDE);
-        add("BUTTON", "Detect EDID size", DETECT, WS_TABSTOP, (16, 355, 170, 30))?;
-        add("BUTTON", "Show ruler", RULER, WS_TABSTOP, (190, 355, 170, 30))?;
-        add("STATIC", "Measured cm:", 0, 0, (16, 396, 110, 24))?;
-        let measurement = add("EDIT", "", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (126, 392, 92, 26))?;
-        add("BUTTON", "Calibrate", CALIBRATE, WS_TABSTOP, (224, 390, 136, 30))?;
-        add("BUTTON", "Enable matte", MATTE_ON, WS_TABSTOP, (16, 435, 170, 32))?;
-        add("BUTTON", "Disable matte", MATTE_OFF, WS_TABSTOP, (190, 435, 170, 32))?;
-        add("STATIC", "Matte: Ctrl+Alt+M | Workspace: Ctrl+Alt+Backspace", 0, 0, (16, 473, 350, 42))?;
-        let list_count = add("STATIC", "Open applications", 0, 0, (380, 16, 435, 24))?;
-        let window_list = add("LISTBOX", "", WINDOW_LIST, WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32, (380, 44, 435, 292))?;
-        add("BUTTON", "Refresh", REFRESH, WS_TABSTOP, (380, 344, 105, 30))?;
-        add("BUTTON", "Select", PICK, WS_TABSTOP, (490, 344, 105, 30))?;
-        add("BUTTON", "Fit window", FIT, WS_TABSTOP, (600, 344, 105, 30))?;
-        add("BUTTON", "Restore", RESTORE, WS_TABSTOP, (710, 344, 105, 30))?;
-        let selected = add("STATIC", "No target selected", 0, 0, (380, 380, 435, 32))?;
-        add("BUTTON", "Enable virtual maximize", VIRTUAL_ON, WS_TABSTOP, (380, 416, 213, 32))?;
-        add("BUTTON", "Disable virtual maximize", VIRTUAL_OFF, WS_TABSTOP, (600, 416, 215, 32))?;
-        let virtual_status = add("STATIC", "Virtual maximize: off", 0, 0, (380, 454, 435, 45))?;
-        let status = add("STATIC", "Choose a size and enable workspace, or choose an application and fit it.", 0, 0, (16, 524, 799, 70))?;
+        add("BUTTON", "Detect EDID size", DETECT, WS_TABSTOP, (20, 507, 164, 28))?;
+        add("BUTTON", "Show ruler", RULER, WS_TABSTOP, (196, 507, 164, 28))?;
+        add("STATIC", "Measured cm:", 0, 0, (20, 545, 100, 24))?;
+        let measurement = add("EDIT", "", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (120, 541, 90, 28))?;
+        add("BUTTON", "Calibrate", CALIBRATE, WS_TABSTOP, (224, 541, 136, 28))?;
+        add("BUTTON", "Enable black matte", MATTE_ON, WS_TABSTOP, (20, 329, 340, 30))?;
+        add("STATIC", "Matte: Ctrl+Alt+M | Workspace: Ctrl+Alt+Backspace", 0, 0, (390, 486, 420, 48))?;
+        let list_count = add("STATIC", "Open windows", 0, 0, (390, 109, 420, 24))?;
+        let window_list = add("LISTBOX", "", WINDOW_LIST, WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32, (390, 136, 420, 236))?;
+        add("BUTTON", "Refresh", REFRESH, WS_TABSTOP, (390, 382, 95, 32))?;
+        add("BUTTON", "Select", PICK, WS_TABSTOP, (493, 382, 95, 32))?;
+        add("BUTTON", "Fit window", FIT, WS_TABSTOP, (596, 382, 103, 32))?;
+        add("BUTTON", "Restore", RESTORE, WS_TABSTOP, (707, 382, 103, 32))?;
+        let selected = add("STATIC", "No target selected", 0, 0, (390, 421, 420, 26))?;
+        add("BUTTON", "Enable virtual maximize", VIRTUAL_ON, WS_TABSTOP, (390, 452, 420, 30))?;
+        let virtual_status = add("STATIC", "Virtual maximize: off", 0, 0, (390, 542, 420, 30))?;
+        let status = add("STATIC", "Choose a size and enable workspace, or choose an application and fit it.", 0, 0, (20, 588, 790, 46))?;
         APP.with(|slot| {
             *slot.borrow_mut() = Some(App {
                 host,
@@ -1752,6 +1782,13 @@ pub fn run() -> Result<(), String> {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            APP.with(|slot| {
+                if let Ok(slot) = slot.try_borrow() {
+                    if let Some(app) = slot.as_ref() {
+                        app.sync_mode_buttons();
+                    }
+                }
+            });
         }
     }
 }

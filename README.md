@@ -176,3 +176,7 @@ The selected matte-black icon uses four thin concentric square outlines (three w
 ## macOS prototype (42-inch → 32-inch)
 
 Build locally with `bash macos/build.sh`, then `open target/macos/Inchception.app`. The native Swift/AppKit adapter uses the existing Rust geometry CLI and macOS Accessibility APIs, with a display picker, 42/32-inch defaults, optional matte, focused-window confinement and a persistent Restore control plus menu-bar fallback. It does not change display resolution or create a virtual monitor. See [macOS setup and acceptance tests](macos/README.md). Local compilation and hardware verification are pending.
+
+## Shared interface direction
+
+Windows and macOS now follow the same Apple-inspired Workspace / Applications layout. Windows is the reference for current functional testing. The Mac app list is informational until single-window fitting is implemented. See [shared interface design](docs/interface.md) for the UI contract and remaining platform differences. Local verification pending.

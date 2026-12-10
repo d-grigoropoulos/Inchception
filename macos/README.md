@@ -38,3 +38,7 @@ For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the 
 ## Manual acceptance
 
 On the target Mac: verify display selection, 42/32 preview, measure the physical region (32-inch diagonal), move/resize Finder and TextEdit outside the area, focus each, test new windows, test the floating Restore button, confirm original positions, try changing Spaces and disconnecting the external display. Check that the other monitor is unaffected. Test with matte off first. Native fullscreen is not managed.
+
+## Shared interface
+
+The Mac settings panel follows the common Workspace / Applications layout. Its live running-application list is informational, not a selectable window fitting control. Save as default validates the geometry and stores it locally without enabling workspace. See [shared design](../docs/interface.md).

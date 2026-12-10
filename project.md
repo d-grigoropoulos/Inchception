@@ -413,3 +413,7 @@ User requested a prototype for a future Mac connected to a 42-inch panel. Defaul
 ## 33. Windows interface refinement, first pass
 
 Local screenshot confirms the settings GUI launched after the E0716 correction and the new icon is visible in the title bar. First visual pass: use Segoe UI at a DPI-scaled size with stock-font fallback, draw static labels on the native window background, remove PIDs from displayed window titles while retaining internal identity checks, and show non-open state after the title. Do not change window-management logic or remove controls in this pass. Native compilation and visual acceptance remain local and pending for these changes. Grouping, state-aware buttons and graphical preview remain follow-up work.
+
+## 34. Shared Apple-inspired interface direction
+
+User prefers Apple aesthetics and wants a unified interface across Windows/macOS. Adopt the shared design contract in `docs/interface.md`: common heading, Workspace left, Applications right, advanced display settings, status. Windows first pass rearranges existing controls and consolidates paired workspace/matte/virtual-maximize buttons into state-aware actions with authoritative-state label refresh. macOS adopts the same hierarchy and adds a read-only live app list and explicit save-default action; feature parity remains pending. Preserve native accessibility, system fonts and platform window-management adapters. No shared rendering dependency or hosted builds. Both UI changes need local visual and functional testing.

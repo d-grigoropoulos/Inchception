@@ -169,6 +169,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let start = NSButton(title: "Enable workspace", target: nil, action: nil)
     private let restore = NSButton(title: "Restore", target: nil, action: nil)
     private let permission = NSButton(title: "Grant Accessibility access", target: nil, action: nil)
+    private let appList = NSTextView()
+    private var appListTimer: Timer?
     private let menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var screenIDs: [CGDirectDisplayID] = []
     private var activeID: CGDirectDisplayID?
@@ -194,45 +196,91 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controls = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 510, height: 370),
                             styleMask: [.titled, .closable, .miniaturizable],
                             backing: .buffered, defer: false)
-        controls.title = "Inchception — macOS prototype"
+        controls.title = "Inchception"
         controls.isReleasedWhenClosed = false
         controls.delegate = self
-        let header = NSTextField(labelWithString: "A screen within a screen")
-        header.font = .systemFont(ofSize: 20, weight: .semibold)
-        let subtitle = NSTextField(wrappingLabelWithString: "42-inch → 32-inch physical workspace. Focused application windows are confined after you release the mouse.")
+        func heading(_ value: String) -> NSTextField {
+            let field = NSTextField(labelWithString: value)
+            field.font = .systemFont(ofSize: 17, weight: .semibold)
+            return field
+        }
+        func column(_ views: [NSView]) -> NSStackView {
+            let stack = NSStackView(views: views)
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 12
+            return stack
+        }
+        let header = heading("Inchception")
+        let subtitle = NSTextField(labelWithString: "A screen within a screen.")
+        subtitle.textColor = .secondaryLabelColor
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Display"), displays],
-            [NSTextField(labelWithString: "Physical diagonal (in)"), physical],
-            [NSTextField(labelWithString: "Target diagonal (in)"), desired]
+            [NSTextField(labelWithString: "Physical display (inches)"), physical],
+            [NSTextField(labelWithString: "Workspace size (inches)"), desired]
         ])
         grid.rowSpacing = 10
         grid.columnSpacing = 12
-        displays.widthAnchor.constraint(greaterThanOrEqualToConstant: 255).isActive = true
-        physical.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
-        for button in [start, restore, permission] { button.bezelStyle = .rounded; button.target = self }
+        displays.widthAnchor.constraint(greaterThanOrEqualToConstant: 170).isActive = true
+        physical.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
+        let save = NSButton(title: "Save as default", target: self, action: #selector(saveDefaults))
+        let refreshPreview = NSButton(title: "Preview", target: self, action: #selector(updatePreview))
+        let refreshApps = NSButton(title: "Refresh", target: self, action: #selector(refreshApplicationList))
+        for button in [start, restore, permission, save, refreshPreview, refreshApps] { button.bezelStyle = .rounded; button.target = self }
         start.action = #selector(enable)
         restore.action = #selector(restoreAll)
         permission.action = #selector(grantAccess)
-        let buttons = NSStackView(views: [start, restore])
-        buttons.orientation = .horizontal
-        let stack = NSStackView(views: [header, subtitle, grid, matteOption, preview, permission, buttons, status])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
+        let settingsButtons = NSStackView(views: [save, refreshPreview])
+        settingsButtons.orientation = .horizontal
+        let controlsButtons = NSStackView(views: [start, restore])
+        controlsButtons.orientation = .horizontal
+        let workspaceHelp = NSTextField(wrappingLabelWithString: "Focused windows are confined on mouse release. Native fullscreen Spaces are excluded.")
+        workspaceHelp.textColor = .secondaryLabelColor
+        let left = column([heading("Workspace"), grid, settingsButtons, preview, matteOption, controlsButtons,
+                           workspaceHelp, heading("Advanced display settings"), permission])
+        let scroll = NSScrollView()
+        scroll.borderType = .bezelBorder
+        scroll.hasVerticalScroller = true
+        scroll.documentView = appList
+        appList.isEditable = false
+        appList.isSelectable = true
+        appList.font = .systemFont(ofSize: 13)
+        appList.isVerticallyResizable = true
+        appList.isHorizontallyResizable = false
+        appList.autoresizingMask = [.width]
+        appList.textContainer?.widthTracksTextView = true
+        scroll.heightAnchor.constraint(equalToConstant: 235).isActive = true
+        let appsHelp = NSTextField(wrappingLabelWithString: "Open applications are shown for reference. Workspace mode follows the focused window; manual single-window fitting is not yet available on macOS.")
+        appsHelp.textColor = .secondaryLabelColor
+        let right = column([heading("Applications"), NSTextField(labelWithString: "Open applications · auto-refresh"), scroll, refreshApps, appsHelp])
+        let columns = NSStackView(views: [left, right])
+        columns.orientation = .horizontal
+        columns.alignment = .top
+        columns.distribution = .fillEqually
+        columns.spacing = 28
+        let stack = column([header, subtitle, columns, status])
+        stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         controls.contentView = content
         content.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
-            subtitle.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            preview.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            columns.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            scroll.widthAnchor.constraint(equalTo: right.widthAnchor),
+            appsHelp.widthAnchor.constraint(equalTo: right.widthAnchor),
+            workspaceHelp.widthAnchor.constraint(equalTo: left.widthAnchor),
+            preview.widthAnchor.constraint(equalTo: left.widthAnchor),
             status.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
-        controls.setContentSize(NSSize(width: 510, height: 430))
+        controls.setContentSize(NSSize(width: 850, height: 560))
+        refreshApplicationList()
+        appListTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            if self?.controls.isVisible == true { self?.refreshApplicationList() }
+        }
         controls.center()
         refreshDisplays()
         displays.target = self
@@ -279,6 +327,30 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.updatePreview()
         }
         updateControls()
+    }
+
+    @objc func refreshApplicationList() {
+        let names = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+            .compactMap { $0.localizedName }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        let value = names.isEmpty ? "No open applications." : names.joined(separator: "\n")
+        if appList.string != value { appList.string = value }
+    }
+
+    @objc func saveDefaults() {
+        guard !running, let screen = chosenScreen(), let id = screenID(screen),
+              let host = Double(physical.stringValue), let target = Double(desired.stringValue) else {
+            report("Select a display and enter valid dimensions."); return
+        }
+        do {
+            _ = try regionFor(screen, physical: host, target: target)
+            defaults.set(physical.stringValue, forKey: "physical")
+            defaults.set(desired.stringValue, forKey: "target")
+            defaults.set(id, forKey: "display")
+            defaults.set(matteOption.state == .on, forKey: "matte")
+            report("Default saved on this Mac for this user.")
+        } catch { report(error.localizedDescription) }
     }
 
     private func refreshDisplays() {
