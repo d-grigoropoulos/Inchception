@@ -433,3 +433,7 @@ User requested desired size in inches, not pixels. Make the physical and desired
 ## 38. Physical diagonal presets and official icon package
 
 User requested a dropdown for physical size in addition to desired size and complete icon information on GitHub. Both Windows and macOS now expose editable physical/desired diagonal combos, preserving custom and locally saved values. Windows preview handles both edit and selection changes; calibration/EDID still writes the numeric physical size. Mac uses native NSComboBox controls. Document selected matte-black icon, SVG master, optical sizes and local platform-specific generation in assets/README.md, show icon in README and retain no-hosted-build policy. Current changes await local compilation and validation.
+
+## 39. Approved charcoal-gradient icon
+
+User approved a neutral charcoal-to-black diagonal gradient instead of a teal background glow. Preserve the existing square geometry, 82% symbol width, white outer outlines, cyan inner outline and optical sizes. Recreate the approved design as clean vector artwork with sRGB #34383e to #08090b from top-left to bottom-right. Update the SVG, PNG, ICO, Rust resource generator, Swift icon generator and brand documentation. All application builds remain local; native integration of this revision is pending.

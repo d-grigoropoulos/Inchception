@@ -31,13 +31,13 @@ fn artwork(size: u32, x: f64, y: f64) -> [u8; 4] {
     if !rounded(x, y, [0.5, 0.5, 63.5, 63.5], 9.6) {
         return [0, 0, 0, 0];
     }
-    const BLACK: [u8; 4] = [11, 9, 8, 255];
+    // Charcoal (#34383e) at top-left, near-black (#08090b) at bottom-right.
     const WHITE: [u8; 4] = [238, 238, 238, 255];
     const CYAN: [u8; 4] = [233, 220, 0, 255];
 
     // Thin bezels at normal sizes, optically reinforced at small sizes.
     // The full-size master uses four concentric outlines, with the
-    // outer symbol occupying 82% of the square and a black center.
+    // outer symbol occupying 82% of the square over the charcoal gradient.
     // At 16–20 px, omit one intermediate outline for legibility.
     let (scales, stroke): (&[f64], f64) = match size {
         0..=20 => (&[1.0, 0.7, 0.4], 3.2),
@@ -55,7 +55,10 @@ fn artwork(size: u32, x: f64, y: f64) -> [u8; 4] {
             return if index + 1 == scales.len() { CYAN } else { WHITE };
         }
     }
-    BLACK
+    let t = ((x + y) / 128.0).clamp(0.0, 1.0);
+    let mix = |light: f64, dark: f64| (light + (dark - light) * t).round() as u8;
+    // BGRA, consistent with the sRGB SVG master.
+    [mix(62.0, 11.0), mix(56.0, 9.0), mix(52.0, 8.0), 255]
 }
 
 fn pixel(size: u32, x: u32, y: u32) -> [u8; 4] {

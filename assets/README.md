@@ -4,7 +4,7 @@
 
 **A screen within a screen.**
 
-The selected artwork is the matte-black concentric-screen design. It replaces the earlier monitor-and-stand illustration. The center is black, not filled cyan or teal.
+The approved artwork is the charcoal-to-black diagonal-gradient version of the concentric-screen icon. It retains the original four square outlines and 82% symbol coverage. The background contains no teal glow: cyan is reserved for the innermost outline. The vector master is a clean recreation of the approved visual concept, not a tracing of the raster preview.
 
 ## Artwork
 
@@ -20,7 +20,8 @@ The raster files are design assets, not built application executables.
 
 | Element | Value |
 | --- | --- |
-| Tile and inner screen | #08090B |
+| Background gradient | #34383E (top-left) → #08090B (bottom-right) |
+| Gradient geometry | Linear in sRGB, (0,0) → (64,64); same gradient beneath all outlines |
 | Outer three outlines | #EEEEEE |
 | Innermost outline | #00DCE9 |
 | Canvas | 64 × 64 units; transparent outside the tile |
@@ -30,7 +31,7 @@ The raster files are design assets, not built application executables.
 | Large-size stroke | 0.8 units (12.8 px at 1024 px) |
 | Corners | 0.43-unit radius on outline centerlines |
 
-At small sizes, reinforce the outline thickness to retain contrast: 3.2 units at 16–20 px (three outlines, scales 1 / 0.7 / 0.4); 2.0 at 21–32 px; 1.3 at 33–64 px; 0.8 above 64 px. Keep white outside, cyan inside, black center, and transparent corners.
+At small sizes, reinforce the outline thickness to retain contrast: 3.2 units at 16–20 px (three outlines, scales 1 / 0.7 / 0.4); 2.0 at 21–32 px; 1.3 at 33–64 px; 0.8 above 64 px. Keep the three outer outlines white, innermost cyan, diagonal charcoal background and transparent corners.
 
 ## Platform integration
 

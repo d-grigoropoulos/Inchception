@@ -15,8 +15,16 @@ for base in [16, 32, 128, 256, 512] {
         (transform as NSAffineTransform).concat()
         NSColor.clear.setFill()
         NSBezierPath(rect: CGRect(x: 0, y: 0, width: 64, height: 64)).fill()
-        NSColor(red: 8/255, green: 9/255, blue: 11/255, alpha: 1).setFill()
-        NSBezierPath(roundedRect: CGRect(x: 0.5, y: 0.5, width: 63, height: 63), xRadius: 9.6, yRadius: 9.6).fill()
+        // AppKit has a bottom-left origin. Match the SVG's top-left to
+        // bottom-right gradient and clip it to the unchanged rounded tile.
+        NSGraphicsContext.saveGraphicsState()
+        let tile = NSBezierPath(roundedRect: CGRect(x: 0.5, y: 0.5, width: 63, height: 63), xRadius: 9.6, yRadius: 9.6)
+        tile.addClip()
+        let charcoal = NSColor(srgbRed: 52.0/255, green: 56.0/255, blue: 62.0/255, alpha: 1)
+        let black = NSColor(srgbRed: 8.0/255, green: 9.0/255, blue: 11.0/255, alpha: 1)
+        guard let gradient = NSGradient(starting: charcoal, ending: black) else { fatalError("Gradient unavailable") }
+        gradient.draw(from: NSPoint(x: 0, y: 64), to: NSPoint(x: 64, y: 0), options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation])
+        NSGraphicsContext.restoreGraphicsState()
         let scales: [CGFloat] = pixels <= 20 ? [1, 0.7, 0.4] : [1, 0.8, 0.6, 0.4]
         let width: CGFloat = pixels <= 20 ? 3.2 : pixels <= 32 ? 2 : pixels <= 64 ? 1.3 : 0.8
         for (index, factor) in scales.enumerated() {

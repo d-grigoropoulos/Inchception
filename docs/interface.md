@@ -31,3 +31,7 @@ The primary Windows workspace input is now an editable desired-diagonal combobox
 ## Physical display size selection
 
 Both platforms use editable inch dropdowns for physical and desired sizes. The physical list covers common laptop, desktop and TV diagonals, including 41.5 and 42 inches. Typed decimals, saved values and detected/calibrated sizes are retained. The official icon is displayed in the repository README; see `assets/README.md` for the brand specification and exported artwork.
+
+## Brand update
+
+The official icon uses a charcoal-to-near-black diagonal gradient (#34383e → #08090b) beneath the existing four square outlines. Cyan is reserved for the innermost outline. See the [icon specification](../assets/README.md). The application's workspace matte is unchanged.
