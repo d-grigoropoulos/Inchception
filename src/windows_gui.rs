@@ -589,14 +589,24 @@ struct App {
     advanced: Vec<HWND>,
     advanced_open: bool,
     appearance_mode: windows_theme::Mode,
+    sizing_locked: Cell<bool>,
 }
 
 impl App {
     fn update_preview(&mut self) {
-        let geometry = self.display().and_then(|display| {
-            let region = self.region_for(&display)?;
-            Ok((display.bounds, region))
-        });
+        // A running mode owns immutable geometry, even if the control panel
+        // moves to a different display. The preview must reflect that session.
+        let frozen = self.workspace.as_ref().map(|session| (session.host, session.region))
+            .or_else(|| self.virtual_max.as_ref().map(|session| (session.host, session.region)))
+            .or_else(|| self.matte.as_ref().map(|session| (session.host, session.region)));
+        let geometry = if let Some(bounds) = frozen {
+            Ok(bounds)
+        } else {
+            self.display().and_then(|display| {
+                let region = self.region_for(&display)?;
+                Ok((display.bounds, region))
+            })
+        };
         let (next, label, diagonal) = match geometry {
             Ok((host, region)) => {
                 let mode = unsafe { SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0) };
@@ -1149,7 +1159,9 @@ impl App {
         if self.target.as_ref().is_some_and(|target| target.original.is_some()) {
             return Err("Restore the fitted window before enabling workspace mode.".into());
         }
-        let display = Display::of(self.host)?;
+        // Match the monitor used by the preview. If a window is selected,
+        // its monitor is the workspace monitor; otherwise use this panel.
+        let display = self.display()?;
         let physical = self.physical_inches()?;
         display.ppi(physical)?;
         let region = self.region_for(&display)?;
@@ -1161,7 +1173,7 @@ impl App {
         }
         self.target = None;
         self.clear_ruler();
-        set_text(self.selected, "Workspace monitor: Inchception's current display");
+        set_text(self.selected, &format!("Workspace display: {} × {} px", display.bounds.width, display.bounds.height));
         workspace.tick();
         set_text(self.workspace_status, &workspace.status());
         self.workspace = Some(workspace);
@@ -1179,6 +1191,8 @@ impl App {
         set_text(self.workspace_status, &workspace.status());
         if workspace.has_pending_restore() {
             self.workspace = Some(workspace);
+        } else {
+            set_text(self.selected, "No window selected");
         }
         report
     }
@@ -1264,9 +1278,35 @@ impl App {
     }
 
     fn sync_mode_buttons(&self) {
+        // Do not allow geometry edits or a new selection while a session
+        // depends on the captured region. Restore is deliberately never locked.
+        let locked = self.workspace.is_some() || self.virtual_max.is_some()
+            || self.matte.is_some() || self.pending_fit.is_some();
+        if self.sizing_locked.replace(locked) != locked {
+            // SAFETY: all controls are owned by this GUI thread.
+            unsafe {
+                for field in [self.physical, self.size_mode, self.window_list, self.measurement] {
+                    EnableWindow(field, (!locked) as i32);
+                }
+                let index = SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0);
+                EnableWindow(self.desired, (!locked && index == 0) as i32);
+                let custom = index == PRESETS.len() as isize + 1;
+                for field in [self.pixel_width, self.pixel_height] {
+                    EnableWindow(field, (!locked && custom) as i32);
+                }
+                for id in [SAVE_DEFAULT, PREVIEW, FIT, DETECT, RULER, CALIBRATE, REFRESH] {
+                    let control = GetDlgItem(self.host, id as i32);
+                    if !control.is_null() { EnableWindow(control, (!locked) as i32); }
+                }
+            }
+        }
         // Buttons reflect authoritative session state, including watchdog and hotkey changes.
         for (id, label) in [
-            (WORKSPACE_ON, if self.workspace.is_some() { "Restore workspace" } else { "Enable workspace" }),
+            (WORKSPACE_ON, match self.workspace.as_ref() {
+                Some(workspace) if !workspace.active() => "Retry workspace restore",
+                Some(_) => "Restore workspace",
+                None => "Enable workspace",
+            }),
             (MATTE_ON, if self.matte.is_some() { "Black matte: On" } else { "Black matte: Off" }),
             (VIRTUAL_ON, if self.virtual_max.is_some() { "Virtual maximize: On" } else { "Virtual maximize: Off" }),
         ] {
@@ -1355,6 +1395,15 @@ impl App {
     }
 
     fn refresh_windows(&mut self) -> Result<String, String> {
+        // Release stale identity when a selected application closes.
+        // Active sessions retain their own watchdog/restore responsibilities.
+        if self.pending_fit.is_none() && self.virtual_max.is_none() && self.matte.is_none()
+            && self.workspace.is_none() && self.target.as_ref().is_some_and(|target| !target.valid())
+        {
+            self.target = None;
+            self.clear_ruler();
+            set_text(self.selected, "No window selected");
+        }
         let choices = window_choices()?;
         let count = choices.len();
         if self.choices != choices {
@@ -1403,7 +1452,7 @@ impl App {
     }
 
     fn select_window(&mut self) -> Result<String, String> {
-        if self.target.as_ref().is_some_and(|t| t.original.is_some()) {
+        if self.target.as_ref().is_some_and(|t| t.valid() && t.original.is_some()) {
             return Err("Restore the fitted window before selecting another.".into());
         }
         // SAFETY: this is our own live listbox; LB_GETCURSEL returns an index.
@@ -1703,6 +1752,7 @@ unsafe extern "system" fn window_proc(
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
                         app.check_workspace();
+                        app.sync_mode_buttons();
                     }
                 }
             });
@@ -1713,6 +1763,7 @@ unsafe extern "system" fn window_proc(
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
                         app.disable_matte(true);
+                        app.sync_mode_buttons();
                         app.message("Matte off. Window size unchanged.");
                     }
                 }
@@ -1725,6 +1776,7 @@ unsafe extern "system" fn window_proc(
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
                         app.check_virtual();
+                        app.sync_mode_buttons();
                     }
                 }
             });
@@ -1735,6 +1787,7 @@ unsafe extern "system" fn window_proc(
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
                         app.check_virtual();
+                        app.sync_mode_buttons();
                     }
                 }
             });
@@ -1745,6 +1798,7 @@ unsafe extern "system" fn window_proc(
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
                         app.check_matte();
+                        app.sync_mode_buttons();
                     }
                 }
             });
@@ -2060,6 +2114,7 @@ pub fn run() -> Result<(), String> {
                 advanced,
                 advanced_open: false,
                 appearance_mode,
+                sizing_locked: Cell::new(false),
             });
             if let Some(app) = slot.borrow_mut().as_mut() {
                 app.mode_changed();

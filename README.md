@@ -198,3 +198,7 @@ Both physical and desired display diagonals are editable inch dropdowns, with cu
 The Windows interface now presents the matte and virtual-maximize controls as state-aware switches, with the installed Inchception icon in the header. The Mac prototype uses its native matte switch and matching branded header. Local testing pending.
 
 Appearance can be selected in the header: **System**, **Light**, or **Dark**. The preference is saved locally, independently of workspace defaults. Windows native dropdowns may retain the OS appearance; high-contrast settings take precedence. No operating-system theme settings are changed.
+
+## Windows stability testing
+
+Follow the [local Windows acceptance checklist](docs/windows-acceptance.md) before further feature development. The active workspace preview is frozen to the actual session geometry, and sizing/selection controls are locked until the session ends. Workspace uses the selected application's display when a selection exists, otherwise the control panel display. Local tests are not yet run for this revision.

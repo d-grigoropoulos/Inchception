@@ -290,7 +290,7 @@ impl Workspace {
             format!("Workspace: on | {} tracked | {} skipped | Ctrl+Alt+Backspace",
                 self.managed.len(), self.skipped)
         } else if self.has_pending_restore() {
-            format!("Workspace: off | {} restore requests failed; retry Disable", self.managed.len())
+            format!("Workspace: off | {} restore requests failed; retry Restore", self.managed.len())
         } else {
             "Workspace: off (Ctrl+Alt+Backspace to stop)".into()
         }
@@ -308,7 +308,7 @@ impl Workspace {
         if self.managed.is_empty() {
             Ok(format!("Workspace off. Restoration requested for {count} tracked windows."))
         } else {
-            Err(format!("Workspace off. {} restoration requests failed. Click Disable workspace to retry.", self.managed.len()))
+            Err(format!("Workspace off. {} restoration requests failed. Click Retry workspace restore to retry.", self.managed.len()))
         }
     }
 }

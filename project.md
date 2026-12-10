@@ -445,3 +445,7 @@ Add the current embedded icon to the Windows header and application bundle icon 
 ## 41. Application appearance and input refinements
 
 Continue user-requested Apple-inspired polish with a locally persisted System/Light/Dark selector on both platforms. Windows shares an application-only palette for custom drawing and text labels, uses the current user's AppsUseLightTheme registry setting for System mode, respects high contrast through SPI_GETHIGHCONTRAST, and requests a matching DWM caption when supported. Native dropdown/scrollbar chrome is retained to avoid unstable theming APIs. Increase native combo selection heights and pad/right-align custom pixel edits. Mac uses native NSAppearance. No window-management changes or hosted builds. Local compilation and visual acceptance pending.
+
+## 42. Windows stability pass
+
+Source review identified live sizing edits while sessions run, and a mismatch between the selected-window preview display and workspace activation display. Freeze preview to active workspace/virtual/matte region, lock geometry and selection controls during active or pending-fit sessions, align workspace activation with preview display, clear stale closed selections and clarify restore-retry labels. Add QHD 55/32 and 4K/logical 42/32 geometry regression cases and a local acceptance checklist. No hosted compilation or tests; these changes require local verification.

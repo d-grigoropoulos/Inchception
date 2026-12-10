@@ -43,3 +43,7 @@ Use the installed icon in the header on both platforms. Windows matte and virtua
 ## Appearance and native inputs
 
 The header includes a System / Light / Dark appearance selector, applied to this app only and saved separately from workspace sizing defaults. Windows uses a shared palette for cards, labels, list rows, buttons and switches, reads the OS app-theme preference for System mode, and falls back to native colors for high contrast. Dark title bar is best-effort through DWM. Native dropdowns and some edit/scrollbar chrome retain Windows system rendering; this is intentionally not an unsupported global dark-mode hook. Native combo selection height and custom numeric edit alignment/margins improve readability. macOS uses NSAppearance with its native controls. Local visual, keyboard and contrast verification is pending.
+
+## Session stability
+
+Active workspace, virtual maximize and matte preview the captured session geometry. Sizing and selection controls lock during those modes or pending fit; Restore and shortcuts remain available. Workspace activation uses the same display as the preview (selected window, otherwise panel). See [Windows acceptance](windows-acceptance.md) for local tests.

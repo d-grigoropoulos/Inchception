@@ -240,3 +240,23 @@ fn pixel_presets_are_exact_and_centered() {
     let negative = Rect { x: -3840, ..HOST };
     assert_eq!(centered_pixels(negative, 2560, 1440).unwrap().x, -3200);
 }
+
+#[test]
+fn current_windows_qhd_reference() {
+    let host = Rect { x: 0, y: 0, width: 2560, height: 1440 };
+    assert_eq!(centered_region(host, 55.0, 32.0),
+        Ok(Rect { x: 535, y: 301, width: 1489, height: 838 }));
+}
+
+#[test]
+fn future_42_to_32_four_k_reference() {
+    assert_eq!(centered_region(HOST, 42.0, 32.0),
+        Ok(Rect { x: 457, y: 257, width: 2926, height: 1646 }));
+}
+
+#[test]
+fn future_42_to_32_logical_points_reference() {
+    let host = Rect { x: 0, y: 0, width: 1920, height: 1080 };
+    assert_eq!(centered_region(host, 42.0, 32.0),
+        Ok(Rect { x: 228, y: 128, width: 1463, height: 823 }));
+}
