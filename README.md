@@ -201,4 +201,4 @@ Appearance can be selected in the header: **System**, **Light**, or **Dark**. Th
 
 ## Windows stability testing
 
-Follow the [local Windows acceptance checklist](docs/windows-acceptance.md) before further feature development. The active workspace preview is frozen to the actual session geometry, and sizing/selection controls are locked until the session ends. Workspace uses the selected application's display when a selection exists, otherwise the control panel display. Local tests are not yet run for this revision.
+Follow the [local Windows acceptance checklist](docs/windows-acceptance.md) before further feature development. The active workspace preview is frozen to the actual session geometry, and sizing/selection controls are locked until the session ends. Workspace uses the selected application's display when a selection exists, otherwise the control panel display. The user reported 14 passes, no failures and 3 untested items on the shorter local checklist on 2026-12-10. See [manual acceptance report](docs/windows-test-results-2026-12-10.md). Exact tested commit and broader test coverage are not established.

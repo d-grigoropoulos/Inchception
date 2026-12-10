@@ -449,3 +449,7 @@ Continue user-requested Apple-inspired polish with a locally persisted System/Li
 ## 42. Windows stability pass
 
 Source review identified live sizing edits while sessions run, and a mismatch between the selected-window preview display and workspace activation display. Freeze preview to active workspace/virtual/matte region, lock geometry and selection controls during active or pending-fit sessions, align workspace activation with preview display, clear stale closed selections and clarify restore-retry labels. Add QHD 55/32 and 4K/logical 42/32 geometry regression cases and a local acceptance checklist. No hosted compilation or tests; these changes require local verification.
+
+## 43. User-reported Windows manual acceptance — 2026-12-10
+
+The user submitted 14 passes, zero reported failures and three untested items on the 17-item in-chat checklist. All six interface items passed; individual normal/maximized/minimized fit/restore and virtual maximize passed; black matte, floating Restore, Ctrl+Alt+M and restore on exit passed. Multiple-window workspace, confinement after dragging and Ctrl+Alt+Backspace remain untested. See `docs/windows-test-results-2026-12-10.md` for the exact report and next steps. Tested executable commit and hardware not supplied. No claim of full acceptance or Cargo test success. Documentation only; no application source change.

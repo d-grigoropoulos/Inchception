@@ -46,3 +46,7 @@ Record Windows version, monitor resolution, display scaling, actual physical dia
 For a 55-inch 2560×1440 host and 32-inch target, expected geometry is 1489×838 pixels at (535,301), relative to the monitor. For 42-inch 3840×2160 host and 32-inch target, expected is 2926×1646 at (457,257). Actual panel diagonal, aspect ratio, display scaling and taskbar constraints matter. Restore is best-effort; do not assume the OS accepted request means observed placement is exact.
 
 Record each test as Pass, Fail or Not tested, plus observed behavior and screenshots where helpful.
+
+## Recorded results
+
+[2026-12-10 user-reported manual acceptance](windows-test-results-2026-12-10.md): 14 of 17 shorter checklist items passed, 3 untested, zero reported failures. This does not mark the entire detailed checklist above as passed.
