@@ -2,6 +2,7 @@
 
 Read [project.md](project.md) before changing architecture or scope. Keep the README accurate.
 
+- Target Windows and macOS only; do not introduce Linux adapters or CI jobs. Use `C:\Development\Inchception` as the standard Windows local checkout.
 - Use stable Rust; keep the portable geometry core independent of OS APIs and UI.
 - Prefer small, reversible changes and tests. Do not introduce dependencies without a specific need.
 - Keep native OS operations in platform adapters. Document unsafe invariants and test window restoration, identity and DPI handling on actual target hardware.
