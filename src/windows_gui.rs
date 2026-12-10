@@ -5,8 +5,11 @@ use inchception::geometry::{
 };
 #[path = "windows_monitor.rs"]
 mod windows_monitor;
+#[path = "windows_matte.rs"]
+mod windows_matte;
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
+use windows_matte::Matte;
 use windows_monitor::Display;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -29,6 +32,9 @@ const RESTORE: usize = 103;
 const DETECT: usize = 104;
 const RULER: usize = 105;
 const CALIBRATE: usize = 106;
+const MATTE_ON: usize = 107;
+const MATTE_OFF: usize = 108;
+const MATTE_TIMER: usize = 2;
 // Win32 STATIC control style SS_BLACKRECT.
 const BLACK_RECT: u32 = 4;
 const TIMER: usize = 1;
@@ -99,6 +105,15 @@ fn frame_insets(hwnd: HWND) -> Result<FrameInsets, String> {
         top: offset(visible.top, outer.top)?,
         right: offset(outer.right, visible.right)?,
         bottom: offset(outer.bottom, visible.bottom)?,
+    })
+}
+
+fn frame_matches(hwnd: HWND, region: Rect) -> bool {
+    visible_rect(hwnd).is_ok_and(|r| {
+        (i64::from(r.left) - i64::from(region.x)).abs() <= 2
+            && (i64::from(r.top) - i64::from(region.y)).abs() <= 2
+            && (i64::from(r.right) - i64::from(region.x) - i64::from(region.width)).abs() <= 2
+            && (i64::from(r.bottom) - i64::from(region.y) - i64::from(region.height)).abs() <= 2
     })
 }
 
@@ -315,6 +330,7 @@ struct App {
     ruler_label: HWND,
     measurement: HWND,
     ruler: Option<Ruler>,
+    matte: Option<Matte>,
     scale: i32,
     target: Option<Target>,
     picking: bool,
@@ -463,7 +479,66 @@ impl App {
         }
     }
 
+    fn disable_matte(&mut self, reveal: bool) {
+        if self.matte.take().is_some() {
+            // SAFETY: timer and window belong to the GUI thread.
+            unsafe {
+                KillTimer(self.host, MATTE_TIMER);
+                if reveal {
+                    ShowWindow(self.host, SW_RESTORE);
+                }
+            }
+        }
+    }
+
+    fn enable_matte(&mut self) -> Result<String, String> {
+        if self.matte.is_some() {
+            return Err("Matte is already active. Press Ctrl+Alt+M to disable.".into());
+        }
+        let region = self.region()?;
+        let target = self.target.as_ref().ok_or("Select a window first.")?;
+        if target.original.is_none() {
+            return Err("Fit the target window before enabling matte.".into());
+        }
+        let display = target.display()?;
+        if !frame_matches(target.hwnd, region) {
+            return Err("Fit the window to the current region before enabling matte.".into());
+        }
+        self.clear_ruler();
+        let matte = Matte::enable(self.host, display.bounds, region)?;
+        // SAFETY: register watchdog on our own live GUI window. If this fails,
+        // local matte ownership drops every overlay and releases the hotkey.
+        if unsafe { SetTimer(self.host, MATTE_TIMER, 1000, None) } == 0 {
+            return Err(last_error("Cannot start matte safety timer"));
+        }
+        self.matte = Some(matte);
+        // SAFETY: minimize our own control window, not the target.
+        unsafe { ShowWindow(self.host, SW_MINIMIZE) };
+        Ok("Matte active. Ctrl+Alt+M disables it; Restore remains separate.".into())
+    }
+
+    fn check_matte(&mut self) {
+        let Some(matte) = self.matte.as_ref() else {
+            return;
+        };
+        let valid = self.target.as_ref().is_some_and(|target| {
+            target.display().is_ok_and(|display| display.bounds == matte.host)
+                && frame_matches(target.hwnd, matte.region)
+        });
+        if !valid {
+            self.disable_matte(true);
+            self.message("Matte removed: target or display geometry changed.");
+        }
+    }
+
     fn action(&mut self, id: usize) -> Result<String, String> {
+        if id == MATTE_OFF {
+            self.disable_matte(true);
+            return Ok("Matte off. Window size unchanged.".into());
+        }
+        if self.matte.is_some() && id != RESTORE {
+            return Err("Disable matte with Ctrl+Alt+M before changing settings.".into());
+        }
         if self.picking {
             return Err("Selection pending. Click your target window now.".into());
         }
@@ -516,7 +591,11 @@ impl App {
             }
             RULER => self.show_ruler(),
             CALIBRATE => self.calibrate(),
-            RESTORE => self.target.as_mut().ok_or("No target selected.")?.restore(),
+            MATTE_ON => self.enable_matte(),
+            RESTORE => {
+                self.disable_matte(true);
+                self.target.as_mut().ok_or("No target selected.")?.restore()
+            }
             _ => Ok("".into()),
         }
     }
@@ -540,6 +619,7 @@ impl App {
     }
 
     fn close(&mut self) -> bool {
+        self.disable_matte(false);
         if let Some(target) = self.target.as_mut() {
             if let Err(error) = target.restore() {
                 // SAFETY: valid NUL-terminated strings and GUI owner; user can cancel exit.
@@ -568,7 +648,7 @@ unsafe extern "system" fn window_proc(
             let id = wparam & 0xffff;
             if matches!(
                 id,
-                PICK | PREVIEW | FIT | RESTORE | DETECT | RULER | CALIBRATE
+                PICK | PREVIEW | FIT | RESTORE | DETECT | RULER | CALIBRATE | MATTE_ON | MATTE_OFF
             ) && wparam >> 16 == 0
             {
                 APP.with(|slot| {
@@ -594,6 +674,39 @@ unsafe extern "system" fn window_proc(
                 }
             });
             return 0;
+        }
+        WM_HOTKEY if wparam == windows_matte::HOTKEY as usize => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        app.disable_matte(true);
+                        app.message("Matte off. Window size unchanged.");
+                    }
+                }
+            });
+            return 0;
+        }
+        WM_TIMER if wparam == MATTE_TIMER => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        app.check_matte();
+                    }
+                }
+            });
+            return 0;
+        }
+        WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        if app.matte.is_some() {
+                            app.disable_matte(true);
+                            app.message("Matte removed after display or system settings changed.");
+                        }
+                    }
+                }
+            });
         }
         WM_CLOSE => {
             let close = APP.with(|slot| {
@@ -692,7 +805,7 @@ pub fn run() -> Result<(), String> {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             600 * scale / 96,
-            525 * scale / 96,
+            600 * scale / 96,
             null_mut(),
             null_mut(),
             instance,
@@ -800,6 +913,27 @@ pub fn run() -> Result<(), String> {
             WS_TABSTOP,
             (248, 395, 170, 30),
         )?;
+        add(
+            "BUTTON",
+            "Enable matte",
+            MATTE_ON,
+            WS_TABSTOP,
+            (16, 440, 210, 34),
+        )?;
+        add(
+            "BUTTON",
+            "Disable matte",
+            MATTE_OFF,
+            WS_TABSTOP,
+            (238, 440, 182, 34),
+        )?;
+        add(
+            "STATIC",
+            "Emergency exit: Ctrl+Alt+M (matte only).",
+            0,
+            0,
+            (16, 485, 550, 24),
+        )?;
         APP.with(|slot| {
             *slot.borrow_mut() = Some(App {
                 host,
@@ -812,6 +946,7 @@ pub fn run() -> Result<(), String> {
                 ruler_label,
                 measurement,
                 ruler: None,
+                matte: None,
                 scale,
                 target: None,
                 picking: false,
@@ -824,6 +959,7 @@ pub fn run() -> Result<(), String> {
             if result <= 0 {
                 APP.with(|slot| {
                     if let Some(mut app) = slot.borrow_mut().take() {
+                        app.disable_matte(false);
                         if let Some(target) = app.target.as_mut() {
                             let _ = target.restore();
                         }

@@ -8,7 +8,7 @@ Inchception aims to simulate a smaller physical workspace within a larger displa
 
 ## Current status
 
-M1 Windows GUI prototype: select a normal resizable window, preview its target geometry, fit and restore its placement. The CLI remains available separately. Native behavior is pending manual verification; black matte overlays are not implemented. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
+M1 Windows GUI prototype: select a normal resizable window, preview its target geometry, fit and restore its placement. The CLI remains available separately. Native behavior is pending manual verification; optional cinematic matte overlays are implemented but pending native testing. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
 
 ## Build and run locally
 
@@ -63,7 +63,7 @@ Run the geometry CLI directly:
 3. Click **Select window (3 sec)**, then click the target window within three seconds. Return to Inchception and check the preview.
 4. Click **Fit window**. Click **Restore** to undo; closing Inchception attempts restoration. Choose a smaller size if the centered region overlaps the taskbar.
 
-The preview uses the target window's monitor and native desktop pixels. M1 compensates for invisible Win32 borders using the visible DWM frame. This version does not force fullscreen or maximized windows, hide unused pixels, change resolution, or manage multiple windows.
+The preview uses the target window's monitor and native desktop pixels. M1 compensates for invisible Win32 borders using the visible DWM frame. This version can optionally hide unused pixels with cinematic matte; it does not force fullscreen or maximized windows, change resolution, or manage multiple windows.
 
 The Windows GUI uses windows-sys (the first build may download crates); no administrator privileges or GitHub Actions are needed for normal local use. The dimensions assume uniform pixel density and native aspect ratio.
 
@@ -128,3 +128,12 @@ git pull --ff-only
 If script execution is blocked, review it and use `pwsh -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -NoLaunch` for that invocation. Create a desktop shortcut pointing to `C:\Development\Inchception\target\release\inchception-launcher.exe`; keep the executable inside the checkout.
 
 The launcher is a local development helper, not a background service, installer, or release downloader. It checks GitHub only when opened and uses existing Git/Cargo tools. A small build-commit marker in the ignored target directory records a successful build. It never force-resets the checkout or kills the GUI. A separate console displays Cargo build progress. If launcher code itself changes, close both applications and run `.\update.ps1 -NoLaunch` to rebuild the launcher, which cannot replace its own running executable. Native macOS updater support is not implemented.
+
+## Cinematic matte (Windows)
+
+1. Select and fit a normal window to the desired workspace.
+2. Click **Enable matte**. Four opaque black strips cover unused monitor pixels, and the Inchception control panel minimizes.
+3. Press **Ctrl+Alt+M** to remove the matte and reopen the controls, or use **Disable matte** if the control panel is accessible.
+4. Click **Restore** to undo the window resize separately.
+
+Matte is opt-in and never starts automatically. Enabling it requires registering the emergency hotkey; if registration fails (another application may use it), no overlays are displayed. The strips are non-activating and click-through, not cursor confinement. The app removes matte on display/settings changes or if the fitted target no longer matches the workspace (checked once per second). Closing Inchception removes the strips; Restore removes them as well. If the process terminates, Windows destroys its windows. Other monitors are not intentionally masked. Exclusive fullscreen and other topmost windows can interfere. Matte may obscure the taskbar visually while active; use the emergency shortcut. Long periods of uneven panel use may contribute to uneven OLED wear. No display resolution changes or pixel resampling.

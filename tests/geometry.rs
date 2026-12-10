@@ -155,3 +155,41 @@ fn physical_readout_matches_pixel_density() {
     assert!((height - 1080.0 * 2.54 / 92.0).abs() < 1e-10);
     assert!((diagonal - 1920.0_f64.hypot(1080.0) / 92.0).abs() < 1e-10);
 }
+
+
+#[test]
+fn matte_covers_only_unused_pixels() {
+    use inchception::geometry::matte_strips;
+    let host = Rect {
+        x: -3840,
+        y: -101,
+        ..HOST
+    };
+    let region = centered_region(host, 55.0, 32.0).unwrap();
+    let strips = matte_strips(host, region).unwrap();
+    assert_eq!(strips.len(), 4);
+    let area = |r: Rect| u64::from(r.width) * u64::from(r.height);
+    let overlap = |a: Rect, b: Rect| {
+        let right = |r: Rect| i64::from(r.x) + i64::from(r.width);
+        let bottom = |r: Rect| i64::from(r.y) + i64::from(r.height);
+        i64::from(a.x.max(b.x)) < right(a).min(right(b))
+            && i64::from(a.y.max(b.y)) < bottom(a).min(bottom(b))
+    };
+    assert_eq!(strips.iter().copied().map(area).sum::<u64>() + area(region), area(host));
+    for (i, &strip) in strips.iter().enumerate() {
+        assert!(!overlap(strip, region));
+        assert!(strips[..i].iter().all(|&other| !overlap(strip, other)));
+    }
+}
+
+#[test]
+fn matte_handles_full_size_and_invalid_regions() {
+    use inchception::geometry::matte_strips;
+    assert_eq!(matte_strips(HOST, HOST), Some(vec![]));
+    assert_eq!(matte_strips(HOST, Rect { x: -1, ..HOST }), None);
+    assert_eq!(matte_strips(HOST, Rect { width: 0, ..HOST }), None);
+    assert_eq!(
+        matte_strips(Rect { x: i32::MAX, ..HOST }, HOST),
+        None
+    );
+}

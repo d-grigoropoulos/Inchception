@@ -159,3 +159,47 @@ impl FrameInsets {
         })
     }
 }
+
+/// The non-overlapping, non-empty strips covering host minus the visible region.
+/// Returns None if either rectangle is empty, overflows, or the region is outside host.
+pub fn matte_strips(host: Rect, region: Rect) -> Option<Vec<Rect>> {
+    let right = |r: Rect| i64::from(r.x) + i64::from(r.width);
+    let bottom = |r: Rect| i64::from(r.y) + i64::from(r.height);
+    let hr = right(host);
+    let hb = bottom(host);
+    let rr = right(region);
+    let rb = bottom(region);
+    if host.width == 0
+        || host.height == 0
+        || region.width == 0
+        || region.height == 0
+        || hr > i64::from(i32::MAX)
+        || hb > i64::from(i32::MAX)
+        || region.x < host.x
+        || region.y < host.y
+        || rr > hr
+        || rb > hb
+    {
+        return None;
+    }
+    let mut strips = Vec::with_capacity(4);
+    let mut add = |x: i64, y: i64, width: i64, height: i64| {
+        if width > 0 && height > 0 {
+            strips.push(Rect {
+                x: x as i32,
+                y: y as i32,
+                width: width as u32,
+                height: height as u32,
+            });
+        }
+    };
+    let hx = i64::from(host.x);
+    let hy = i64::from(host.y);
+    let rx = i64::from(region.x);
+    let ry = i64::from(region.y);
+    add(hx, hy, i64::from(host.width), ry - hy);
+    add(hx, rb, i64::from(host.width), hb - rb);
+    add(hx, ry, rx - hx, i64::from(region.height));
+    add(rr, ry, hr - rr, i64::from(region.height));
+    Some(strips)
+}
