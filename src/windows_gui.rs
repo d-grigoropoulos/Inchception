@@ -7,11 +7,14 @@ use inchception::geometry::{
 mod windows_matte;
 #[path = "windows_monitor.rs"]
 mod windows_monitor;
+#[path = "windows_workspace.rs"]
+mod windows_workspace;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 use windows_matte::Matte;
 use windows_monitor::Display;
+use windows_workspace::Workspace;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
@@ -42,6 +45,9 @@ const BLACK_RECT: u32 = 4;
 const REFRESH: usize = 109;
 const VIRTUAL_ON: usize = 110;
 const VIRTUAL_OFF: usize = 111;
+const WORKSPACE_ON: usize = 112;
+const WORKSPACE_OFF: usize = 113;
+const WORKSPACE_TIMER: usize = 4;
 const VIRTUAL_TIMER: usize = 3;
 const VIRTUAL_EVENT: u32 = WM_APP + 1;
 const IDLE_INTERVAL: u32 = 250;
@@ -151,11 +157,15 @@ struct Target {
 
 impl Target {
     fn capture(owner: HWND, hwnd: HWND) -> Result<Self, String> {
+        Self::capture_allowed(owner, hwnd, false)
+    }
+
+    fn capture_allowed(owner: HWND, hwnd: HWND, workspace: bool) -> Result<Self, String> {
         // SAFETY: Win32 validates handles; buffers below are initialized and correctly sized.
         unsafe {
             let mut process = 0;
             let thread = GetWindowThreadProcessId(hwnd, &mut process);
-            if !normal_window(hwnd)
+            if !(normal_window(hwnd) || (workspace && windows_workspace::eligible(hwnd)))
                 || process == std::process::id()
                 || thread == 0
                 || hwnd == GetShellWindow()
@@ -516,6 +526,8 @@ struct App {
     matte: Option<Matte>,
     virtual_max: Option<VirtualMaximize>,
     virtual_status: HWND,
+    workspace: Option<Workspace>,
+    workspace_status: HWND,
     scale: i32,
     target: Option<Target>,
     window_list: HWND,
@@ -846,6 +858,65 @@ impl App {
         }
     }
 
+    fn enable_workspace(&mut self) -> Result<String, String> {
+        if self.workspace.is_some() {
+            return Err("Workspace already active or restoration pending. Disable first.".into());
+        }
+        if self.target.as_ref().is_some_and(|target| target.original.is_some()) {
+            return Err("Restore the fitted window before enabling workspace mode.".into());
+        }
+        let display = Display::of(self.host)?;
+        let physical = self.physical_inches()?;
+        display.ppi(physical)?;
+        let desired = text(self.desired)
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| "Enter a valid target diagonal.")?;
+        let region = centered_region(display.bounds, physical, desired)
+            .map_err(|e| e.to_string())?;
+        let mut workspace = Workspace::new(self.host, &display, region)?;
+        // SAFETY: timer belongs to the GUI thread. Drop releases the hotkey
+        // if timer registration fails before any windows are modified.
+        if unsafe { SetTimer(self.host, WORKSPACE_TIMER, 250, None) } == 0 {
+            return Err(last_error("Cannot start workspace timer"));
+        }
+        self.target = None;
+        self.clear_ruler();
+        set_text(self.selected, "Workspace monitor: Inchception's current display");
+        workspace.tick();
+        set_text(self.workspace_status, &workspace.status());
+        self.workspace = Some(workspace);
+        Ok("Workspace active. Ctrl+Alt+Backspace stops and restores. Matte is optional.".into())
+    }
+
+    fn stop_workspace(&mut self, reveal: bool) -> Result<String, String> {
+        self.disable_matte(reveal);
+        // SAFETY: this timer is owned by our GUI thread.
+        unsafe { KillTimer(self.host, WORKSPACE_TIMER) };
+        let Some(mut workspace) = self.workspace.take() else {
+            return Ok("Workspace is off.".into());
+        };
+        let report = workspace.stop();
+        set_text(self.workspace_status, &workspace.status());
+        if workspace.has_pending_restore() {
+            self.workspace = Some(workspace);
+        }
+        report
+    }
+
+    fn check_workspace(&mut self) {
+        let Some(workspace) = self.workspace.as_mut() else {
+            return;
+        };
+        if !workspace.display_unchanged() {
+            let report = self.stop_workspace(true).unwrap_or_else(|e| e);
+            self.message(&format!("Display changed. {report}"));
+            return;
+        }
+        workspace.tick();
+        set_text(self.workspace_status, &workspace.status());
+    }
+
     fn disable_matte(&mut self, reveal: bool) {
         if self.matte.take().is_some() {
             // SAFETY: timer and window belong to the GUI thread.
@@ -862,17 +933,25 @@ impl App {
         if self.matte.is_some() {
             return Err("Matte is already active. Press Ctrl+Alt+M to disable.".into());
         }
-        let region = self.region()?;
-        let target = self.target.as_ref().ok_or("Select a window first.")?;
-        if target.original.is_none() {
-            return Err("Fit the target window before enabling matte.".into());
-        }
-        let display = target.display()?;
-        if !frame_matches(target.hwnd, region) {
-            return Err("Fit the window to the current region before enabling matte.".into());
-        }
+        let (host, region) = if let Some(workspace) = self.workspace.as_ref() {
+            if !workspace.active() || !workspace.display_unchanged() {
+                return Err("Workspace is not active.".into());
+            }
+            (workspace.host, workspace.region)
+        } else {
+            let region = self.region()?;
+            let target = self.target.as_ref().ok_or("Select a window first.")?;
+            if target.original.is_none() {
+                return Err("Fit the target window before enabling matte.".into());
+            }
+            let display = target.display()?;
+            if !frame_matches(target.hwnd, region) {
+                return Err("Fit the window to the current region before enabling matte.".into());
+            }
+            (display.bounds, region)
+        };
         self.clear_ruler();
-        let matte = Matte::enable(self.host, display.bounds, region)?;
+        let matte = Matte::enable(self.host, host, region)?;
         // SAFETY: register watchdog on our own live GUI window. If this fails,
         // local matte ownership drops every overlay and releases the hotkey.
         if unsafe { SetTimer(self.host, MATTE_TIMER, 1000, None) } == 0 {
@@ -888,12 +967,14 @@ impl App {
         let Some(matte) = self.matte.as_ref() else {
             return;
         };
-        let valid = self.target.as_ref().is_some_and(|target| {
-            target
-                .display()
-                .is_ok_and(|display| display.bounds == matte.host)
-                && frame_matches(target.hwnd, matte.region)
-        });
+        let valid = if let Some(workspace) = self.workspace.as_ref() {
+            workspace.active() && workspace.display_unchanged()
+        } else {
+            self.target.as_ref().is_some_and(|target| {
+                target.display().is_ok_and(|display| display.bounds == matte.host)
+                    && frame_matches(target.hwnd, matte.region)
+            })
+        };
         if !valid {
             self.disable_matte(true);
             self.message("Matte removed: target or display geometry changed.");
@@ -901,6 +982,12 @@ impl App {
     }
 
     fn action(&mut self, id: usize) -> Result<String, String> {
+        if id == WORKSPACE_OFF || (id == RESTORE && self.workspace.is_some()) {
+            return self.stop_workspace(true);
+        }
+        if self.workspace.is_some() && !matches!(id, MATTE_ON | MATTE_OFF) {
+            return Err("Disable workspace mode before changing settings.".into());
+        }
         if id == MATTE_OFF {
             self.disable_matte(true);
             return Ok("Matte off. Window size unchanged.".into());
@@ -952,6 +1039,7 @@ impl App {
             RULER => self.show_ruler(),
             CALIBRATE => self.calibrate(),
             MATTE_ON => self.enable_matte(),
+            WORKSPACE_ON => self.enable_workspace(),
             VIRTUAL_ON => self.enable_virtual(),
             RESTORE => {
                 self.disable_virtual();
@@ -1033,6 +1121,21 @@ impl App {
     }
 
     fn close(&mut self) -> bool {
+        if self.workspace.is_some() {
+            if let Err(error) = self.stop_workspace(false) {
+                // SAFETY: valid UTF-16 message and our own GUI owner.
+                if unsafe {
+                    MessageBoxW(
+                        self.host,
+                        wide(&format!("{error}\nExit without completing restoration?")).as_ptr(),
+                        wide("Inchception").as_ptr(),
+                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+                    )
+                } != IDYES {
+                    return false;
+                }
+            }
+        }
         self.disable_virtual();
         self.disable_matte(false);
         if let Some(target) = self.target.as_mut() {
@@ -1075,6 +1178,8 @@ unsafe extern "system" fn window_proc(
                     | REFRESH
                     | VIRTUAL_ON
                     | VIRTUAL_OFF
+                    | WORKSPACE_ON
+                    | WORKSPACE_OFF
             ) && wparam >> 16 == 0
             {
                 APP.with(|slot| {
@@ -1087,6 +1192,29 @@ unsafe extern "system" fn window_proc(
                 });
                 return 0;
             }
+        }
+        WM_HOTKEY if wparam == windows_workspace::HOTKEY as usize => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        let report = app.stop_workspace(true);
+                        app.message(&report.unwrap_or_else(|e| e));
+                        // SAFETY: reveal our own control window even without matte.
+                        unsafe { ShowWindow(app.host, SW_RESTORE) };
+                    }
+                }
+            });
+            return 0;
+        }
+        WM_TIMER if wparam == WORKSPACE_TIMER => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        app.check_workspace();
+                    }
+                }
+            });
+            return 0;
         }
         WM_HOTKEY if wparam == windows_matte::HOTKEY as usize => {
             APP.with(|slot| {
@@ -1134,6 +1262,12 @@ unsafe extern "system" fn window_proc(
             APP.with(|slot| {
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
+                        if app.workspace.as_ref().is_some_and(|workspace| {
+                            workspace.active() && (message == WM_DISPLAYCHANGE || !workspace.display_unchanged())
+                        }) {
+                            let report = app.stop_workspace(true).unwrap_or_else(|e| e);
+                            app.message(&format!("Display changed. {report}"));
+                        }
                         if app.virtual_max.as_ref().is_some_and(|session| {
                             message == WM_DISPLAYCHANGE || !session.display_unchanged()
                         }) {
@@ -1246,7 +1380,7 @@ pub fn run() -> Result<(), String> {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             600 * scale / 96,
-            670 * scale / 96,
+            740 * scale / 96,
             null_mut(),
             null_mut(),
             instance,
@@ -1410,6 +1544,27 @@ pub fn run() -> Result<(), String> {
             0,
             (16, 558, 550, 24),
         )?;
+        add(
+            "BUTTON",
+            "Enable workspace",
+            WORKSPACE_ON,
+            WS_TABSTOP,
+            (16, 586, 210, 32),
+        )?;
+        add(
+            "BUTTON",
+            "Disable workspace",
+            WORKSPACE_OFF,
+            WS_TABSTOP,
+            (238, 586, 210, 32),
+        )?;
+        let workspace_status = add(
+            "STATIC",
+            "Workspace: off (Ctrl+Alt+Backspace to stop)",
+            0,
+            0,
+            (16, 625, 550, 44),
+        )?;
         APP.with(|slot| {
             *slot.borrow_mut() = Some(App {
                 host,
@@ -1425,6 +1580,8 @@ pub fn run() -> Result<(), String> {
                 matte: None,
                 virtual_max: None,
                 virtual_status,
+                workspace: None,
+                workspace_status,
                 scale,
                 target: None,
                 window_list,
@@ -1442,6 +1599,7 @@ pub fn run() -> Result<(), String> {
             if result <= 0 {
                 APP.with(|slot| {
                     if let Some(mut app) = slot.borrow_mut().take() {
+                        let _ = app.stop_workspace(false);
                         app.disable_virtual();
                         app.disable_matte(false);
                         if let Some(target) = app.target.as_mut() {

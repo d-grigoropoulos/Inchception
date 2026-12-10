@@ -201,3 +201,28 @@ fn matte_handles_full_size_and_invalid_regions() {
         None
     );
 }
+
+
+#[test]
+fn workspace_preserves_small_windows_and_clamps_edges() {
+    use inchception::geometry::confine_rect;
+    let workspace = Rect {
+        x: -1000,
+        y: 100,
+        width: 800,
+        height: 600,
+    };
+    let inside = Rect {
+        x: -900,
+        y: 200,
+        width: 300,
+        height: 200,
+    };
+    assert_eq!(confine_rect(inside, workspace), Some(inside));
+    assert_eq!(
+        confine_rect(Rect { x: -100, y: 650, ..inside }, workspace),
+        Some(Rect { x: -500, y: 500, ..inside })
+    );
+    assert_eq!(confine_rect(HOST, workspace), Some(workspace));
+    assert_eq!(confine_rect(Rect { width: 0, ..inside }, workspace), None);
+}

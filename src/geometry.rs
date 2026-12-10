@@ -203,3 +203,30 @@ pub fn matte_strips(host: Rect, region: Rect) -> Option<Vec<Rect>> {
     add(rr, ry, hr - rr, i64::from(region.height));
     Some(strips)
 }
+
+
+/// Move a visible window into a workspace, reducing only dimensions that
+/// exceed the workspace. Native-pixel coordinates may have negative origins.
+pub fn confine_rect(window: Rect, workspace: Rect) -> Option<Rect> {
+    let right = i64::from(workspace.x) + i64::from(workspace.width);
+    let bottom = i64::from(workspace.y) + i64::from(workspace.height);
+    if window.width == 0
+        || window.height == 0
+        || workspace.width == 0
+        || workspace.height == 0
+        || right > i64::from(i32::MAX)
+        || bottom > i64::from(i32::MAX)
+    {
+        return None;
+    }
+    let width = window.width.min(workspace.width);
+    let height = window.height.min(workspace.height);
+    Some(Rect {
+        x: i64::from(window.x)
+            .clamp(i64::from(workspace.x), right - i64::from(width)) as i32,
+        y: i64::from(window.y)
+            .clamp(i64::from(workspace.y), bottom - i64::from(height)) as i32,
+        width,
+        height,
+    })
+}
