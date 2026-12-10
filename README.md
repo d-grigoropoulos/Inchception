@@ -206,3 +206,7 @@ Follow the [local Windows acceptance checklist](docs/windows-acceptance.md) befo
 ### Responsiveness pass
 
 Live preview and matte validation now use lighter monitor geometry queries; the application list pauses cosmetic refresh when minimized, while workspace and emergency restoration remain active. Display and system-settings notifications share the safety validation path. No measured performance claim or new local acceptance result yet; testing is deferred to the next phase.
+
+## Next evaluation: macOS interface
+
+Multi-monitor enhancements and remaining Windows acceptance tests are deferred. The next local evaluation is on macOS, with a revised native application list, visible Accessibility status and clearer workspace preview. See [macOS build and first-use instructions](macos/README.md). Mac compilation and hardware validation remain pending.

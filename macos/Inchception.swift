@@ -201,7 +201,55 @@ final class SettingsCard: NSView {
     }
 }
 
-final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSComboBoxDelegate {
+// Native application rows for reference. Selection does not resize or activate
+// an application; focused-window workspace behavior is unchanged.
+final class ApplicationRow: NSTableCellView {
+    let appIcon = NSImageView()
+    let nameLabel = NSTextField(labelWithString: "")
+    let stateLabel = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        appIcon.imageScaling = .scaleProportionallyUpOrDown
+        nameLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        nameLabel.lineBreakMode = .byTruncatingTail
+        stateLabel.font = .systemFont(ofSize: 11)
+        stateLabel.textColor = .secondaryLabelColor
+        stateLabel.lineBreakMode = .byTruncatingTail
+        let labels = NSStackView(views: [nameLabel, stateLabel])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 2
+        let row = NSStackView(views: [appIcon, labels])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 10
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            appIcon.widthAnchor.constraint(equalToConstant: 30),
+            appIcon.heightAnchor.constraint(equalToConstant: 30),
+            nameLabel.widthAnchor.constraint(equalTo: labels.widthAnchor),
+            stateLabel.widthAnchor.constraint(equalTo: labels.widthAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func configure(_ app: NSRunningApplication, active: Bool) {
+        let name = app.localizedName ?? "Application"
+        let state = app.isHidden ? "Hidden" : active ? "Active" : "Running"
+        appIcon.image = app.icon ?? NSImage(named: NSImage.applicationIconName)
+        nameLabel.stringValue = name
+        stateLabel.stringValue = state
+        setAccessibilityLabel("\(name), \(state)")
+    }
+}
+
+final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSComboBoxDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private var controls: NSWindow!
     private let displays = NSPopUpButton()
     private let physical = NSComboBox()
@@ -217,7 +265,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private let diagram = WorkspacePreview()
     private var advancedPanel: NSView?
     private let advancedButton = NSButton(title: "Advanced display settings  ▸", target: nil, action: nil)
-    private let appList = NSTextView()
+    private let appList = NSTableView()
+    private let appCount = NSTextField(labelWithString: "Open applications")
+    private var runningApps: [NSRunningApplication] = []
+    private var appSignature: [String]?
+    private let accessStatus = NSTextField(wrappingLabelWithString: "")
+    private let workspaceStatus = NSTextField(labelWithString: "Workspace off")
+    private var saveButton: NSButton?
+    private var previewButton: NSButton?
     private var appListTimer: Timer?
     private let menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var screenIDs: [CGDirectDisplayID] = []
@@ -249,7 +304,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         }
         physical.stringValue = defaults.string(forKey: "physical") ?? "42"
         desired.stringValue = defaults.string(forKey: "target") ?? "32"
-        matteOption.state = defaults.object(forKey: "matte") == nil || defaults.bool(forKey: "matte") ? .on : .off
+        matteOption.state = defaults.bool(forKey: "matte") ? .on : .off
         controls = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 510, height: 370),
                             styleMask: [.titled, .closable, .miniaturizable],
                             backing: .buffered, defer: false)
@@ -321,6 +376,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let save = NSButton(title: "Save as default", target: self, action: #selector(saveDefaults))
         let refreshPreview = NSButton(title: "Preview", target: self, action: #selector(updatePreview))
         let refreshApps = NSButton(title: "Refresh", target: self, action: #selector(refreshApplicationList))
+        saveButton = save
+        previewButton = refreshPreview
+        physical.setAccessibilityLabel("Physical display in inches")
+        desired.setAccessibilityLabel("Desired workspace size in inches")
+        displays.setAccessibilityLabel("Display")
         for button in [start, restore, permission, save, refreshPreview, refreshApps] { button.bezelStyle = .rounded; button.target = self }
         start.action = #selector(enable)
         restore.action = #selector(restoreAll)
@@ -332,37 +392,55 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let workspaceHelp = NSTextField(wrappingLabelWithString: "Focused windows are confined on mouse release. Native fullscreen Spaces are excluded.")
         workspaceHelp.textColor = .secondaryLabelColor
         diagram.heightAnchor.constraint(equalToConstant: 125).isActive = true
+        workspaceStatus.textColor = .secondaryLabelColor
         let left = column([heading("Workspace"), grid, diagram, preview, settingsButtons, controlsButtons,
-                           matteRow, workspaceHelp])
+                           matteRow, workspaceStatus, workspaceHelp])
         start.keyEquivalent = "\r"
         advancedButton.target = self
         advancedButton.action = #selector(toggleAdvanced)
         advancedButton.bezelStyle = .rounded
-        let advancedContent = column([permission])
+        let advancedHelp = NSTextField(wrappingLabelWithString: "Inchception uses macOS Accessibility to move and resize ordinary windows. No screen recording or display driver is required.")
+        advancedHelp.textColor = .secondaryLabelColor
+        let advancedContent = column([advancedHelp])
         let advanced = card(advancedContent)
         advancedPanel = advanced
         advanced.isHidden = true
         let scroll = NSScrollView()
-        scroll.borderType = .bezelBorder
+        scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.documentView = appList
-        appList.isEditable = false
-        appList.isSelectable = true
-        appList.font = .systemFont(ofSize: 13)
-        appList.isVerticallyResizable = true
-        appList.isHorizontallyResizable = false
-        appList.autoresizingMask = [.width]
-        appList.textContainer?.widthTracksTextView = true
-        scroll.heightAnchor.constraint(equalToConstant: 235).isActive = true
+        let appColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Application"))
+        appColumn.resizingMask = .autoresizingMask
+        appList.addTableColumn(appColumn)
+        appList.headerView = nil
+        appList.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        appList.rowHeight = 46
+        appList.intercellSpacing = NSSize(width: 0, height: 2)
+        appList.style = .inset
+        appList.allowsEmptySelection = true
+        appList.allowsMultipleSelection = false
+        appList.dataSource = self
+        appList.delegate = self
+        appList.setAccessibilityLabel("Running applications, informational")
+        appCount.textColor = .secondaryLabelColor
+        scroll.heightAnchor.constraint(equalToConstant: 226).isActive = true
         let appsHelp = NSTextField(wrappingLabelWithString: "Open applications are shown for reference. Workspace mode follows the focused window; manual single-window fitting is not yet available on macOS.")
         appsHelp.textColor = .secondaryLabelColor
-        let right = column([heading("Applications"), NSTextField(labelWithString: "Open applications · auto-refresh"), scroll, refreshApps, appsHelp])
+        let right = column([heading("Applications"), appCount, scroll, refreshApps, appsHelp])
+        accessStatus.font = .systemFont(ofSize: 12, weight: .medium)
+        let accessSpacer = NSView()
+        accessSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let accessRow = NSStackView(views: [accessStatus, accessSpacer, permission])
+        accessRow.orientation = .horizontal
+        accessRow.alignment = .centerY
+        accessRow.spacing = 12
+        let accessCard = card(column([accessRow]))
         let columns = NSStackView(views: [card(left), card(right)])
         columns.orientation = .horizontal
         columns.alignment = .top
         columns.distribution = .fillEqually
         columns.spacing = 28
-        let stack = column([brandedHeader, columns, advancedButton, advanced, status])
+        let stack = column([brandedHeader, accessCard, columns, advancedButton, advanced, status])
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
@@ -374,6 +452,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
             columns.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            accessCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            accessRow.widthAnchor.constraint(equalTo: accessCard.widthAnchor, constant: -28),
+            advancedHelp.widthAnchor.constraint(equalTo: advanced.widthAnchor, constant: -28),
             brandedHeader.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: right.widthAnchor),
             diagram.widthAnchor.constraint(equalTo: left.widthAnchor),
@@ -384,10 +465,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             preview.widthAnchor.constraint(equalTo: left.widthAnchor),
             status.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
-        controls.setContentSize(NSSize(width: 850, height: 620))
+        controls.setContentSize(NSSize(width: 880, height: 700))
         refreshApplicationList()
         appListTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            if self?.controls.isVisible == true { self?.refreshApplicationList() }
+            guard let self = self, self.controls.isVisible, !self.controls.isMiniaturized else { return }
+            self.refreshApplicationList()
+            self.refreshAccessStatus()
         }
         controls.center()
         refreshDisplays()
@@ -446,21 +529,66 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         }
         defaults.set(choice, forKey: "appearance")
         controls?.contentView?.needsDisplay = true
+        appList.reloadData()
     }
 
     @objc func toggleAdvanced() {
         guard let panel = advancedPanel else { return }
         panel.isHidden.toggle()
         advancedButton.title = panel.isHidden ? "Advanced display settings  ▸" : "Advanced display settings  ▾"
+        // Leave enough space for the optional explanatory card.
+        let old = controls.frame
+        let height: CGFloat = panel.isHidden ? 700 : 790
+        let available = (controls.screen ?? NSScreen.main)?.visibleFrame.height ?? height
+        let contentHeight = min(height, max(700, available - 40))
+        controls.setContentSize(NSSize(width: 880, height: contentHeight))
+        let updated = controls.frame
+        controls.setFrameOrigin(NSPoint(x: old.minX, y: old.maxY - updated.height))
     }
 
     @objc func refreshApplicationList() {
-        let names = NSWorkspace.shared.runningApplications
+        let active = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
-            .compactMap { $0.localizedName }
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-        let value = names.isEmpty ? "No open applications." : names.joined(separator: "\n")
-        if appList.string != value { appList.string = value }
+            .sorted {
+                let order = ($0.localizedName ?? "").localizedCaseInsensitiveCompare($1.localizedName ?? "")
+                return order == .orderedSame ? $0.processIdentifier < $1.processIdentifier : order == .orderedAscending
+            }
+        let signature = apps.map { "\($0.processIdentifier)|\($0.localizedName ?? "")|\($0.isHidden)|\($0.processIdentifier == active)" }
+        guard signature != appSignature else { return }
+        let index = appList.selectedRow
+        let selected = runningApps.indices.contains(index) ? runningApps[index].processIdentifier : nil
+        runningApps = apps
+        appSignature = signature
+        appCount.stringValue = "\(apps.count) open applications · auto-refresh"
+        appList.reloadData()
+        if let selected = selected, let row = apps.firstIndex(where: { $0.processIdentifier == selected }) {
+            appList.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        } else {
+            appList.deselectAll(nil)
+        }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { runningApps.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard runningApps.indices.contains(row) else { return nil }
+        let identifier = NSUserInterfaceItemIdentifier("ApplicationRow")
+        let view = tableView.makeView(withIdentifier: identifier, owner: self) as? ApplicationRow
+            ?? ApplicationRow(frame: .zero)
+        view.identifier = identifier
+        let app = runningApps[row]
+        view.configure(app, active: app.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        return view
+    }
+
+    private func refreshAccessStatus() {
+        let trusted = AXIsProcessTrusted()
+        let label = trusted ? "Accessibility access granted" : "Accessibility access required"
+        if accessStatus.stringValue != label { accessStatus.stringValue = label }
+        accessStatus.textColor = trusted ? .secondaryLabelColor : .systemOrange
+        permission.isEnabled = !trusted
+        permission.title = trusted ? "Access granted" : "Grant access"
     }
 
     @objc func saveDefaults() {
@@ -509,6 +637,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let locked = running || !saved.isEmpty
         start.isEnabled = !locked
         restore.isEnabled = locked
+        start.title = running ? "Workspace active" : "Enable workspace"
+        restore.title = !running && !saved.isEmpty ? "Retry restore" : "Restore"
+        workspaceStatus.stringValue = running ? "Workspace on" : saved.isEmpty ? "Workspace off" : "Restoration pending"
+        saveButton?.isEnabled = !locked
+        previewButton?.isEnabled = !locked
+        refreshAccessStatus()
         displays.isEnabled = !locked
         physical.isEnabled = !locked
         desired.isEnabled = !locked
@@ -528,9 +662,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     }
 
     @objc func updatePreview() {
-        guard !running, let screen = chosenScreen(),
+        // Preserve the actual active-session preview when reopening the panel.
+        if running { return }
+        guard let screen = chosenScreen(),
               let host = Double(physical.stringValue), let target = Double(desired.stringValue),
-              host.isFinite, target.isFinite, host > 0, target > 0, target < host else {
+              host.isFinite, target.isFinite, host >= 1, host <= 300, target >= 1, target < host else {
             diagram.fraction = 0
             preview.stringValue = "Enter a valid physical and target size."
             return
@@ -541,7 +677,18 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         diagram.diagonalLabel = String(format: "%.1f″", target).replacingOccurrences(of: ".0″", with: "″")
         let w = Int((screen.frame.width * ratio).rounded())
         let h = Int((screen.frame.height * ratio).rounded())
-        preview.stringValue = "\(w) × \(h) logical points · \(String(format: "%.2f", ratio * 100))% of display"
+        let pixels = screenID(screen).map { id -> String in
+            let pw = Int((Double(CGDisplayPixelsWide(id)) * ratio).rounded())
+            let ph = Int((Double(CGDisplayPixelsHigh(id)) * ratio).rounded())
+            return "\n≈ \(pw) × \(ph) display pixels (reported mode)"
+        } ?? ""
+        preview.stringValue = "\(w) × \(h) logical points · \(String(format: "%.1f", ratio * ratio * 100))% of display area" + pixels
+        let region = CGRect(x: screen.frame.minX + CGFloat(floor((screen.frame.width - CGFloat(w)) / 2)),
+                            y: screen.frame.maxY - CGFloat(floor((screen.frame.height - CGFloat(h)) / 2)) - CGFloat(h),
+                            width: CGFloat(w), height: CGFloat(h))
+        if !screen.visibleFrame.contains(region) {
+            preview.stringValue += "\nChoose a smaller size to avoid the menu bar or Dock."
+        }
     }
 
     @objc func grantAccess() {
@@ -554,6 +701,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     }
 
     @objc func showControls() {
+        refreshApplicationList()
+        refreshAccessStatus()
+        updatePreview()
         controls.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -723,6 +873,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         updateControls()
         if failed.isEmpty { report(reason) }
         else { report("\(reason) \(failed.count) window(s) still need restoration. Click Restore to retry.") }
+        updatePreview()
         if reveal { showControls() }
     }
 

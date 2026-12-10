@@ -47,3 +47,7 @@ The header includes a System / Light / Dark appearance selector, applied to this
 ## Session stability
 
 Active workspace, virtual maximize and matte preview the captured session geometry. Sizing and selection controls lock during those modes or pending fit; Restore and shortcuts remain available. Workspace activation uses the same display as the preview (selected window, otherwise panel). See [Windows acceptance](windows-acceptance.md) for local tests.
+
+## macOS-first UI phase
+
+User deferred multi-monitor enhancements and requested UI work, with next testing on macOS. Match the Windows visual language using native AppKit table rows, app icons and running/hidden/active states, visible Accessibility status, state-aware workspace controls and logical-point preview with separately labeled display-mode pixel estimate. Keep the existing focused-window backend and existing display selector; no new multi-monitor behavior. Fresh Mac installs start with matte off for safer initial evaluation.

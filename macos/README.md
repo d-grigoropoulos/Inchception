@@ -25,7 +25,7 @@ For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the 
 1. Select the external 42-inch display. Check the physical diagonal (some nominal 42-inch panels are 41.5 inches).
 2. Keep 42 / 32 as defaults or enter your measured diagonal.
 3. Click Grant Accessibility access. In System Settings → Privacy & Security → Accessibility, enable the locally built Inchception.app. Relaunch if needed.
-4. Enable workspace. Matte is on by default and optional. Focus an ordinary app window (Finder, TextEdit, Safari). The prototype confines the focused resizable window after mouse release, preserving size where possible and shrinking only when necessary.
+4. Enable workspace. Matte is off on a fresh install and optional; an existing saved preference is preserved. Focus an ordinary app window (Finder, TextEdit, Safari). The prototype confines the focused resizable window after mouse release, preserving size where possible and shrinking only when necessary.
 5. The floating Restore button or menu bar ▣ → Restore workspace disables confinement, removes matte and attempts restoration of tracked windows. The menu bar also offers Show Inchception and Quit.
 
 ## Safety and limitations
@@ -42,3 +42,7 @@ On the target Mac: verify display selection, 42/32 preview, measure the physical
 ## Shared interface
 
 The Mac settings panel follows the common Workspace / Applications layout. Its live running-application list is informational, not a selectable window fitting control. Save as default validates the geometry and stores it locally without enabling workspace. See [shared design](../docs/interface.md).
+
+## Next phase: macOS UI evaluation
+
+The Mac panel now has a native icon-based running-application list with status and preserved selection, visible Accessibility permission status, workspace state, physical/desired size controls, System/Light/Dark appearance and a clearer preview distinguishing logical points from estimated display-mode pixels. Selection in the application list is informational only, not a fit command. Start with matte off; enable it after basic workspace and Restore behavior are checked. UI appearance and local compilation have not yet been verified. Multi-monitor enhancements are deferred. The reported pixel dimensions reflect the active Core Graphics display mode, which can differ from the physical panel's native resolution under scaling.
