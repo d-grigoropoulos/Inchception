@@ -1579,11 +1579,16 @@ pub fn run() -> Result<(), String> {
         if host.is_null() {
             return Err(last_error("Cannot create main window"));
         }
-        let add =
-            |class, label, id, style, bounds| control(host, class, label, id, style, bounds, scale);
+        // Explicit borrowed argument types prevent the closure from inferring
+        // a single long-lived label borrow across all control creations.
+        let add = |class: &str, label: &str, id: usize, style: u32,
+                   bounds: (i32, i32, i32, i32)| {
+            control(host, class, label, id, style, bounds, scale)
+        };
         let prefs = Preferences::load().unwrap_or_default();
+        let physical_label = prefs.physical.to_string();
         add("STATIC", "Physical monitor (inches):", 0, 0, (16, 16, 235, 24))?;
-        let physical = add("EDIT", &prefs.physical.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (250, 14, 110, 26))?;
+        let physical = add("EDIT", &physical_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (250, 14, 110, 26))?;
         add("STATIC", "Workspace size / resolution:", 0, 0, (16, 52, 235, 24))?;
         let size_mode = add("COMBOBOX", "", SIZE_MODE, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (16, 78, 344, 300))?;
         let mut selected_mode = 0;
@@ -1608,12 +1613,15 @@ pub fn run() -> Result<(), String> {
             }
         }
         SendMessageW(size_mode, CB_SETCURSEL, selected_mode, 0);
+        let desired_label = desired_value.to_string();
+        let width_label = width_value.to_string();
+        let height_label = height_value.to_string();
         add("STATIC", "Inches:", 0, 0, (16, 116, 62, 24))?;
-        let desired = add("EDIT", &desired_value.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (78, 112, 66, 26))?;
+        let desired = add("EDIT", &desired_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (78, 112, 66, 26))?;
         add("STATIC", "Pixels:", 0, 0, (154, 116, 54, 24))?;
-        let pixel_width = add("EDIT", &width_value.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (207, 112, 65, 26))?;
+        let pixel_width = add("EDIT", &width_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (207, 112, 65, 26))?;
         add("STATIC", "x", 0, 0, (275, 116, 12, 24))?;
-        let pixel_height = add("EDIT", &height_value.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 112, 70, 26))?;
+        let pixel_height = add("EDIT", &height_label, 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 112, 70, 26))?;
         add("BUTTON", "Save as PC default", SAVE_DEFAULT, WS_TABSTOP, (16, 150, 170, 32))?;
         add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (190, 150, 170, 32))?;
         add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (16, 196, 170, 32))?;
