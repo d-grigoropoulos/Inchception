@@ -357,7 +357,7 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> i32 {
 }
 
 fn window_choices() -> Result<Vec<WindowChoice>, String> {
-    let mut choices = Vec::new();
+    let mut choices: Vec<WindowChoice> = Vec::new();
     // SAFETY: EnumWindows calls collect_window synchronously with a pointer
     // to this live vector and does not retain it.
     if unsafe { EnumWindows(Some(collect_window), (&raw mut choices) as LPARAM) } == 0 {

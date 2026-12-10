@@ -129,7 +129,7 @@ git pull --ff-only
 
 If script execution is blocked, review it and use `pwsh -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -NoLaunch` for that invocation. Create a desktop shortcut pointing to `C:\Development\Inchception\target\release\inchception-launcher.exe`; keep the executable inside the checkout.
 
-The launcher is a local development helper, not a background service, installer, or release downloader. It checks GitHub only when opened and uses existing Git/Cargo tools. A small build-commit marker in the ignored target directory records a successful build. It never force-resets the checkout or kills the GUI. A separate console displays Cargo build progress. If launcher code itself changes, close both applications and run `.\update.ps1 -NoLaunch` to rebuild the launcher, which cannot replace its own running executable. Native macOS updater support is not implemented.
+The launcher is a local development helper, not a background service, installer, or release downloader. It checks GitHub only when opened and uses existing Git/Cargo tools. A small build-commit marker in the ignored target directory records a successful build. It never force-resets the checkout or kills the GUI. Launcher-driven GUI builds use an isolated Cargo target directory and capture diagnostics in a local log; there is no separate build console. The last installed GUI is not replaced on compilation failure. If launcher code itself changes, close both applications and run `.\update.ps1 -NoLaunch` to rebuild the launcher, which cannot replace its own running executable. Native macOS updater support is not implemented.
 
 ## Cinematic matte (Windows)
 
@@ -152,3 +152,7 @@ The dropdown lists visible, titled, non-minimized, non-maximized resizable windo
 4. **Disable virtual maximize** stops monitoring without changing the current window size. **Restore** disables both workspace modes and restores the original window placement.
 
 This is best-effort, not an operating-system virtual monitor or a replacement for the Windows maximize API. The window may briefly fill the real monitor. The app polls only the selected window every 250 ms while explicitly enabled, and stops on a monitor change, target closure, failed restore/refit, or rapid repeated maximize attempts. It leaves ordinary moves and resizes alone. Matte may be removed during native maximize for safety; re-enable matte after the refit. Minimized windows are left alone unless minimized during a pending restore. Exclusive fullscreen and custom maximize implementations are not supported. No hooks, injection or drivers. Local native testing is required.
+
+### Local build diagnostics
+
+The launcher builds the GUI into `target/launcher-build` before replacing `target/release/inchception.exe`. If Cargo fails, the previous GUI remains untouched and the launcher offers to open `target/inchception-build.log` in Notepad. The dialog also includes the end of the compiler output. The log stays on the PC and is overwritten on the next launcher build. The manual `update.ps1` helper still builds all binaries in the standard target directory and shows diagnostics in PowerShell; use it with both GUI and launcher closed to refresh the launcher itself. No hosted builds or log uploads.

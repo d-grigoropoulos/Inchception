@@ -26,8 +26,8 @@ try {
         throw 'Run the script from the root of the Inchception Git checkout.'
     }
 
-    if (Get-Process -Name 'inchception' -ErrorAction SilentlyContinue) {
-        throw 'Close Inchception normally (to restore fitted windows), then run the updater again.'
+    if (Get-Process -Name 'inchception', 'inchception-launcher' -ErrorAction SilentlyContinue) {
+        throw 'Close Inchception and its launcher normally, then run the updater again.'
     }
 
     $branch = git branch --show-current
