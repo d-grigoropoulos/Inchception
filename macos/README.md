@@ -14,11 +14,13 @@ mkdir -p ~/Development
 cd ~/Development
 git clone https://github.com/d-grigoropoulos/Inchception.git
 cd Inchception
+bash macos/setup-signing.sh  # list valid identities; follow setup below
+# bash macos/setup-signing.sh FINGERPRINT
 bash macos/build.sh
 open target/macos/Inchception.app
 ```
 
-For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the app before rebuilding. The local script bundles the Rust helper and selected icon and ad-hoc signs the app; Accessibility permission may need to be granted again after rebuilding.
+For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the app before rebuilding. The local script bundles the Rust helper and icon and signs them with the selected persistent local identity. Complete the one-time signing setup below before building. Ad-hoc signing is available only as an explicit temporary option.
 
 ## First use
 
@@ -48,3 +50,11 @@ The Mac settings panel follows the common Workspace / Applications layout. Its l
 The Mac panel now has a native icon-based running-application list with status and preserved selection, visible Accessibility permission status, workspace state, physical/desired size controls, System/Light/Dark appearance and a clearer preview distinguishing logical points from estimated display-mode pixels. Selection in the application list is informational only, not a fit command. Start with matte off; enable it after basic workspace and Restore behavior are checked. UI appearance and local compilation have not yet been verified. Multi-monitor enhancements are deferred. The reported pixel dimensions reflect the active Core Graphics display mode, which can differ from the physical panel's native resolution under scaling.
 
 The macOS icon generator includes an 8% transparent optical margin around the approved artwork. Quit and rebuild locally to refresh the bundle icon. If the Dock retains the old icon, quit and relaunch or remove and re-add the Dock item.
+
+## Persistent local signing (Canon)
+
+Follow [Canon's macOS signing convention](https://github.com/d-grigoropoulos/canon/blob/main/engineering/macos-signing.md). Keep the existing bundle identifier `com.inchception.local` and bundle path. In Keychain Access, use an existing Apple Development signing identity or create a self-signed certificate using Certificate Assistant > Create a Certificate: name `Inchception Local`, Identity Type Self Signed Root, Certificate Type Code Signing. Keep the private key in your local keychain. Check signing trust for that certificate if needed; do not change unrelated trust settings.
+
+Run `bash macos/setup-signing.sh` to list valid identities. Copy the 40-character fingerprint of your chosen certificate and run `bash macos/setup-signing.sh FINGERPRINT`. This saves only the public fingerprint outside the repository in `~/Library/Application Support/Inchception/signing-identity`. Future builds reuse it; `INCHCEPTION_SIGN_IDENTITY` can explicitly override it. The build validates the identity, signs helper then bundle, verifies signatures, and reports the designated requirement and changes from the previous build. No silent fallback. `bash macos/build.sh --adhoc` is an explicit temporary alternative, not a persistent permission solution.
+
+After switching signing identity, quit the app, remove only its stale Accessibility entry, add the current app bundle and enable access. Relaunch. The permission button opens settings on demand, while Enable workspace is disabled until trusted. Compare `codesign -d -r- target/macos/Inchception.app` before and after another rebuild and check that Accessibility remains granted. Permission persistence is not guaranteed by signing alone. No certificates, keys or passwords are committed.

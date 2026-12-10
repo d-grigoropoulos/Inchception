@@ -8,6 +8,40 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 command -v cargo >/dev/null || { echo "Install Rust first (rustup.rs)." >&2; exit 1; }
 xcrun --find swiftc >/dev/null || { echo "Install Xcode Command Line Tools: xcode-select --install" >&2; exit 1; }
+# Store only the public certificate fingerprint, never keys or passwords.
+# Explicit environment selection overrides the saved local choice.
+config_dir="$HOME/Library/Application Support/Inchception"
+identity_file="$config_dir/signing-identity"
+identity="${INCHCEPTION_SIGN_IDENTITY:-}"
+if [[ -z "$identity" && -f "$identity_file" ]]; then
+    identity="$(cat "$identity_file")"
+fi
+if [[ "${1:-}" == "--adhoc" ]]; then
+    identity="-"
+elif [[ $# -ne 0 ]]; then
+    echo "Usage: bash macos/build.sh [--adhoc]" >&2
+    exit 2
+fi
+if [[ -z "$identity" ]]; then
+    echo "Select a persistent signing identity first:" >&2
+    security find-identity -v -p codesigning >&2
+    echo "Run bash macos/setup-signing.sh FINGERPRINT, then rebuild." >&2
+    echo "For an explicitly temporary ad-hoc build: bash macos/build.sh --adhoc" >&2
+    exit 1
+fi
+if [[ "$identity" != "-" ]]; then
+    if [[ ! "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+        echo "Use the 40-character certificate fingerprint from security find-identity." >&2
+        exit 1
+    fi
+    identity="$(printf '%s' "$identity" | tr '[:lower:]' '[:upper:]')"
+    if ! security find-identity -v -p codesigning | awk -v id="$identity" '$2 == id { found=1 } END { exit !found }'; then
+        echo "Configured identity is not a valid local signing identity. No ad-hoc fallback." >&2
+        exit 1
+    fi
+else
+    echo "Warning: ad-hoc signing may require Accessibility approval after rebuilding." >&2
+fi
 export MACOSX_DEPLOYMENT_TARGET=12.0
 target_dir="$PWD/target"
 cargo build --release --locked --bin inchception-cli --target-dir "$target_dir"
@@ -24,8 +58,18 @@ cp assets/inchception.svg "$stage/Inchception.app/Contents/Resources/inchception
 mkdir -p "$stage/Inchception.iconset"
 xcrun swift macos/MakeIcon.swift "$stage/Inchception.iconset"
 iconutil -c icns "$stage/Inchception.iconset" -o "$stage/Inchception.app/Contents/Resources/Inchception.icns"
-codesign --force --sign - "$stage/Inchception.app/Contents/MacOS/inchception-cli"
-codesign --force --sign - "$stage/Inchception.app"
+codesign --force --sign "$identity" --timestamp=none "$stage/Inchception.app/Contents/MacOS/inchception-cli"
+codesign --force --sign "$identity" --timestamp=none "$stage/Inchception.app"
+codesign --verify --deep --strict --verbose=2 "$stage/Inchception.app"
+echo "Designated requirement:"
+codesign -d -r- "$stage/Inchception.app"
+if [[ -d "$bundle" && "$identity" != "-" ]]; then
+    old_requirement="$(codesign -d -r- "$bundle" 2>&1 | sed -n 's/^designated => //p')"
+    new_requirement="$(codesign -d -r- "$stage/Inchception.app" 2>&1 | sed -n 's/^designated => //p')"
+    if [[ "$old_requirement" != "$new_requirement" ]]; then
+        echo "Warning: signing requirement changed. Accessibility may need one-time reapproval." >&2
+    fi
+fi
 mkdir -p "$target_dir/macos"
 if [[ -d "$bundle" ]]; then
     # Refuse replacing an executing bundle. Retain the old app if build fails.

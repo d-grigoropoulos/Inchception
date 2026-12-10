@@ -588,7 +588,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         if accessStatus.stringValue != label { accessStatus.stringValue = label }
         accessStatus.textColor = trusted ? .secondaryLabelColor : .systemOrange
         permission.isEnabled = !trusted
-        permission.title = trusted ? "Access granted" : "Grant access"
+        permission.title = trusted ? "Access granted" : "Open Accessibility settings"
+        start.isEnabled = trusted && !running && saved.isEmpty
     }
 
     @objc func saveDefaults() {
@@ -692,12 +693,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     }
 
     @objc func grantAccess() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        if AXIsProcessTrustedWithOptions(options) {
+        refreshAccessStatus()
+        if AXIsProcessTrusted() {
             report("Accessibility access is available.")
-        } else {
-            report("Enable Inchception in System Settings → Privacy & Security → Accessibility, then try again.")
+            return
         }
+        // Open settings only on explicit request; do not trigger repeated OS prompts.
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            _ = NSWorkspace.shared.open(url)
+        }
+        report("Enable the current Inchception app in Accessibility. If already enabled, remove and re-add its entry, then relaunch.")
     }
 
     @objc func showControls() {
@@ -712,7 +717,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
 
     @objc func enable() {
         guard !running, saved.isEmpty else { return }
-        guard AXIsProcessTrusted() else { grantAccess(); return }
+        guard AXIsProcessTrusted() else {
+            refreshAccessStatus()
+            report("Accessibility access is required. Use Open Accessibility settings.")
+            return
+        }
         guard let screen = chosenScreen(), let id = screenID(screen),
               let host = Double(physical.stringValue), let target = Double(desired.stringValue) else {
             report("Select a display and enter valid dimensions."); return

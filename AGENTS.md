@@ -475,3 +475,7 @@ User's MacBook Air successfully compiled the Rust release helper and main Swift 
 ## General guidance — Canon
 
 Read [Canon AGENTS.md](https://github.com/d-grigoropoulos/canon/blob/main/AGENTS.md) for shared ecosystem guidance before project work. This application-specific AGENTS.md records local goals, architecture, decisions, progress, verification and handoff; reference shared rules rather than duplicating them. Respect approved pinned standards, distinguish drafts, and report conflicts or access failures.
+
+## 47. Canon macOS signing implementation
+
+Owner approved persistent signing direction in Canon commit fc8820157992fc1a7dc826577a6a5e6a59075877. Reference [Canon local signing](https://github.com/d-grigoropoulos/canon/blob/main/engineering/macos-signing.md). Local Mac user reported successful bundle creation, then repeated Accessibility prompt despite enabled setting. Introduce explicit fingerprint selection via macos/setup-signing.sh, stored outside Git, stable bundle ID/path, valid identity checks, sign nested helper then bundle, verify signature and compare designated requirements. Require chosen identity or explicit temporary --adhoc. No automatic certificate creation/trust changes or privacy database modifications. Permission UI opens settings only on explicit click, checks current trust without prompting and disables activation until trusted. Windows untouched. Local signing setup, compilation and permission persistence verification pending; no hosted builds/tests.
