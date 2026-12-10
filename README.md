@@ -8,15 +8,33 @@ Inchception aims to simulate a smaller physical workspace within a larger displa
 
 ## Current status
 
-Early geometry prototype. The CLI computes a centered native-pixel region for a target diagonal with the same aspect ratio as the host. It does not yet resize windows or render black matte overlays. Windows is the first native target; macOS follows later. See [project.md](project.md) for design and milestones.
+Early geometry prototype. The CLI computes a centered native-pixel region for a target diagonal with the same aspect ratio as the host. It does not yet resize windows or render black matte overlays. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
 
 ## Build and run locally
 
 Install [Rust](https://rustup.rs/) (stable, 1.85 or newer). On Windows, install Visual Studio Build Tools with the Desktop development with C++ workload; on macOS, install Xcode command line tools using `xcode-select --install`.
 
+Windows (PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Force -Path 'C:\Development'
+Set-Location 'C:\Development'
+git clone https://github.com/d-grigoropoulos/Inchception.git
+Set-Location 'C:\Development\Inchception'
+```
+
+macOS (Terminal):
+
 ```sh
+mkdir -p ~/Development
+cd ~/Development
 git clone https://github.com/d-grigoropoulos/Inchception.git
 cd Inchception
+```
+
+For an existing checkout, move the repository directory (including `.git`) rather than cloning over or deleting uncommitted work. Run the following build commands from the checkout root:
+
+```sh
 cargo build --locked
 cargo test --locked
 cargo run --locked -- 3840 2160 55 32
@@ -34,7 +52,7 @@ Expected output:
 Run the release binary directly:
 
 - Windows (PowerShell): `.\target\release\inchception.exe 3840 2160 55 32`
-- macOS/Linux: `./target/release/inchception 3840 2160 55 32`
+- macOS: `./target/release/inchception 3840 2160 55 32`
 
 No external crate dependencies, administrator privileges or GitHub Actions are needed for this prototype. The dimensions assume uniform pixel density and native aspect ratio.
 
