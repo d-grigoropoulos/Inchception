@@ -159,8 +159,16 @@ pub fn run() -> Result<(), String> {
     if git(&root, &["branch", "--show-current"])? != "main" {
         return offer_existing(&root, "The launcher updates the main branch only.");
     }
-    if !git(&root, &["status", "--porcelain", "--untracked-files=normal"])?.is_empty() {
-        return offer_existing(&root, "Local source changes detected. No update was applied.");
+    if !git(
+        &root,
+        &["status", "--porcelain", "--untracked-files=normal"],
+    )?
+    .is_empty()
+    {
+        return offer_existing(
+            &root,
+            "Local source changes detected. No update was applied.",
+        );
     }
     if let Err(error) = git(
         &root,
@@ -179,7 +187,11 @@ pub fn run() -> Result<(), String> {
     let local = git(&root, &["rev-parse", "HEAD"])?;
     let remote = git(&root, &["rev-parse", "FETCH_HEAD"])?;
     if local != remote {
-        let ancestry = output(&root, "git", &["merge-base", "--is-ancestor", &local, &remote])?;
+        let ancestry = output(
+            &root,
+            "git",
+            &["merge-base", "--is-ancestor", &local, &remote],
+        )?;
         if ancestry.status.code() != Some(0) {
             return offer_existing(
                 &root,
@@ -199,7 +211,11 @@ pub fn run() -> Result<(), String> {
         ensure_closed(&root)?;
         if git(&root, &["branch", "--show-current"])? != "main"
             || git(&root, &["rev-parse", "HEAD"])? != local
-            || !git(&root, &["status", "--porcelain", "--untracked-files=normal"])?.is_empty()
+            || !git(
+                &root,
+                &["status", "--porcelain", "--untracked-files=normal"],
+            )?
+            .is_empty()
         {
             return Err("Local checkout changed during the update check. Try again.".into());
         }
@@ -207,10 +223,12 @@ pub fn run() -> Result<(), String> {
         return build(&root, &remote);
     }
 
-    let stamp = std::fs::read_to_string(root.join("target/inchception-built-commit"))
-        .unwrap_or_default();
+    let stamp =
+        std::fs::read_to_string(root.join("target/inchception-built-commit")).unwrap_or_default();
     if stamp.trim() != local || !root.join("target/release/inchception.exe").is_file() {
-        if ask("Source is current, but the latest local build is not recorded. Build and launch now?") {
+        if ask(
+            "Source is current, but the latest local build is not recorded. Build and launch now?",
+        ) {
             return build(&root, &local);
         }
         if root.join("target/release/inchception.exe").is_file() {
