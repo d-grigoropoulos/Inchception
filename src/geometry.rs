@@ -230,3 +230,20 @@ pub fn confine_rect(window: Rect, workspace: Rect) -> Option<Rect> {
         height,
     })
 }
+
+
+/// Center an exact native-pixel region, without changing display mode.
+pub fn centered_pixels(host: Rect, width: u32, height: u32) -> Option<Rect> {
+    if width == 0 || height == 0 || width > host.width || height > host.height
+        || i64::from(host.x) + i64::from(host.width) > i64::from(i32::MAX)
+        || i64::from(host.y) + i64::from(host.height) > i64::from(i32::MAX)
+    {
+        return None;
+    }
+    Some(Rect {
+        x: (i64::from(host.x) + i64::from((host.width - width) / 2)) as i32,
+        y: (i64::from(host.y) + i64::from((host.height - height) / 2)) as i32,
+        width,
+        height,
+    })
+}

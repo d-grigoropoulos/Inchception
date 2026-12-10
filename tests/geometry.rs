@@ -226,3 +226,17 @@ fn workspace_preserves_small_windows_and_clamps_edges() {
     assert_eq!(confine_rect(HOST, workspace), Some(workspace));
     assert_eq!(confine_rect(Rect { width: 0, ..inside }, workspace), None);
 }
+
+
+#[test]
+fn pixel_presets_are_exact_and_centered() {
+    use inchception::geometry::centered_pixels;
+    assert_eq!(
+        centered_pixels(HOST, 1920, 1080),
+        Some(Rect { x: 960, y: 540, width: 1920, height: 1080 })
+    );
+    assert_eq!(centered_pixels(HOST, 4000, 1000), None);
+    assert_eq!(centered_pixels(HOST, 0, 1080), None);
+    let negative = Rect { x: -3840, ..HOST };
+    assert_eq!(centered_pixels(negative, 2560, 1440).unwrap().x, -3200);
+}

@@ -1,7 +1,7 @@
 //! Windows-only UI and window fit/restore adapter.
 //! All HWNDs are opaque OS handles. Calls run on the GUI thread.
 use inchception::geometry::{
-    FrameInsets, Rect, calibrated_diagonal, centered_region, physical_dimensions,
+    FrameInsets, Rect, calibrated_diagonal, centered_pixels, centered_region, physical_dimensions,
 };
 #[path = "windows_matte.rs"]
 mod windows_matte;
@@ -9,11 +9,14 @@ mod windows_matte;
 mod windows_monitor;
 #[path = "windows_workspace.rs"]
 mod windows_workspace;
+#[path = "windows_preferences.rs"]
+mod windows_preferences;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 use windows_matte::Matte;
 use windows_monitor::Display;
+use windows_preferences::{Preferences, Sizing, PRESETS};
 use windows_workspace::Workspace;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -48,6 +51,11 @@ const VIRTUAL_OFF: usize = 111;
 const WORKSPACE_ON: usize = 112;
 const WORKSPACE_OFF: usize = 113;
 const WORKSPACE_TIMER: usize = 4;
+const LIST_TIMER: usize = 5;
+const FIT_TIMER: usize = 6;
+const SIZE_MODE: usize = 114;
+const SAVE_DEFAULT: usize = 115;
+const WINDOW_LIST: usize = 116;
 const VIRTUAL_TIMER: usize = 3;
 const VIRTUAL_EVENT: u32 = WM_APP + 1;
 const IDLE_INTERVAL: u32 = 250;
@@ -146,6 +154,29 @@ fn normal_window(hwnd: HWND) -> bool {
     }
 }
 
+fn listed_window(hwnd: HWND) -> bool {
+    // SAFETY: inspect opaque window handles only.
+    unsafe {
+        !hwnd.is_null()
+            && IsWindow(hwnd) != 0
+            && IsWindowVisible(hwnd) != 0
+            && hwnd != GetShellWindow()
+            && GetAncestor(hwnd, GA_ROOTOWNER) == hwnd
+            && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32
+                & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) == 0
+    }
+}
+
+fn resizable_window(hwnd: HWND) -> bool {
+    // SAFETY: style queries on an opaque window.
+    unsafe {
+        listed_window(hwnd)
+            && IsHungAppWindow(hwnd) == 0
+            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME != 0
+            && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION
+    }
+}
+
 struct Target {
     hwnd: HWND,
     process: u32,
@@ -165,14 +196,14 @@ impl Target {
         unsafe {
             let mut process = 0;
             let thread = GetWindowThreadProcessId(hwnd, &mut process);
-            if !(normal_window(hwnd) || (workspace && windows_workspace::eligible(hwnd)))
+            if !(resizable_window(hwnd) && !workspace || workspace && windows_workspace::eligible(hwnd))
                 || process == std::process::id()
                 || thread == 0
                 || hwnd == GetShellWindow()
                 || text(hwnd).is_empty()
             {
                 return Err(
-                    "Select a normal, resizable application window (not maximized).".into(),
+                    "Select a resizable application window.".into(),
                 );
             }
             let mut cloaked = 0u32;
@@ -221,27 +252,25 @@ impl Target {
     }
 
     fn display(&self) -> Result<Display, String> {
-        if !self.valid() || !normal_window(self.hwnd) {
-            return Err("Target closed or is no longer a normal resizable window.".into());
+        if !self.valid() || !resizable_window(self.hwnd) {
+            return Err("Target closed or is no longer a resizable window.".into());
         }
         Display::of(self.hwnd)
     }
 
-    fn region(&self, physical: f64, target: f64) -> Result<Rect, String> {
-        let display = self.display()?;
-        let region =
-            centered_region(display.bounds, physical, target).map_err(|e| e.to_string())?;
-        let work = display.work;
-        if region.x < work.left
-            || region.y < work.top
-            || i64::from(region.x) + i64::from(region.width) > i64::from(work.right)
-            || i64::from(region.y) + i64::from(region.height) > i64::from(work.bottom)
-        {
-            return Err(
-                "Region overlaps the taskbar/work-area boundary. Choose a smaller size.".into(),
-            );
+    fn save_placement(&mut self) -> Result<(), String> {
+        if self.original.is_none() {
+            let mut placement = WINDOWPLACEMENT {
+                length: size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: initialized placement and validated target.
+            if !self.valid() || unsafe { GetWindowPlacement(self.hwnd, &mut placement) } == 0 {
+                return Err(last_error("Cannot save original placement"));
+            }
+            self.original = Some(placement);
         }
-        Ok(region)
+        Ok(())
     }
 
     fn fit(&mut self, region: Rect, ppi: f64) -> Result<String, String> {
@@ -253,17 +282,7 @@ impl Target {
             .ok_or("Compensated frame is outside coordinate range.")?;
         let width = i32::try_from(outer.width).map_err(|_| "Width is out of range")?;
         let height = i32::try_from(outer.height).map_err(|_| "Height is out of range")?;
-        if self.original.is_none() {
-            let mut placement = WINDOWPLACEMENT {
-                length: size_of::<WINDOWPLACEMENT>() as u32,
-                ..Default::default()
-            };
-            // SAFETY: initialized placement has the required length and writable storage.
-            if unsafe { GetWindowPlacement(self.hwnd, &mut placement) } == 0 {
-                return Err(last_error("Cannot save original placement"));
-            }
-            self.original = Some(placement);
-        }
+        self.save_placement()?;
         // SAFETY: size and position are validated; no activation or Z-order change is requested.
         if unsafe {
             SetWindowPos(
@@ -330,18 +349,21 @@ impl Drop for Target {
     }
 }
 
+#[derive(PartialEq, Eq)]
 struct WindowChoice {
     hwnd: HWND,
     process: u32,
     thread: u32,
     title: String,
+    state: &'static str,
+    resizable: bool,
 }
 
 unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> i32 {
     // SAFETY: EnumWindows runs synchronously on this GUI thread; data points
     // to the live vector passed by window_choices, and no reference escapes.
     unsafe {
-        if normal_window(hwnd) && hwnd != GetShellWindow() {
+        if listed_window(hwnd) {
             let mut process = 0;
             let thread = GetWindowThreadProcessId(hwnd, &mut process);
             let mut cloaked = 0u32;
@@ -363,6 +385,8 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> i32 {
                         process,
                         thread,
                         title,
+                        state: if IsIconic(hwnd) != 0 { "Minimized" } else if IsZoomed(hwnd) != 0 { "Maximized" } else { "Open" },
+                        resizable: resizable_window(hwnd),
                     });
                 }
             }
@@ -378,7 +402,7 @@ fn window_choices() -> Result<Vec<WindowChoice>, String> {
     if unsafe { EnumWindows(Some(collect_window), (&raw mut choices) as LPARAM) } == 0 {
         return Err(last_error("Cannot list open windows"));
     }
-    choices.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    choices.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| (a.hwnd as usize).cmp(&(b.hwnd as usize))));
     Ok(choices)
 }
 
@@ -516,6 +540,11 @@ struct App {
     host: HWND,
     physical: HWND,
     desired: HWND,
+    size_mode: HWND,
+    pixel_width: HWND,
+    pixel_height: HWND,
+    list_count: HWND,
+    pending_fit: Option<(Rect, f64, HMONITOR, Instant)>,
     selected: HWND,
     status: HWND,
     source: HWND,
@@ -547,22 +576,135 @@ impl App {
     }
 
     fn display(&self) -> Result<Display, String> {
-        self.target
-            .as_ref()
-            .ok_or("Select a window first.")?
-            .display()
+        if let Some(target) = self.target.as_ref() {
+            target.display()
+        } else {
+            Display::of(self.host)
+        }
+    }
+
+    fn sizing(&self) -> Result<Sizing, String> {
+        // SAFETY: size mode is our own combobox.
+        let index = unsafe { SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0) };
+        if index == 0 {
+            let inches = text(self.desired).trim().parse::<f64>()
+                .map_err(|_| "Enter a valid target diagonal.")?;
+            if !inches.is_finite() || inches <= 0.0 || inches > 300.0 {
+                return Err("Target diagonal must be between 0 and 300 inches.".into());
+            }
+            Ok(Sizing::Inches(inches))
+        } else if index == PRESETS.len() as isize + 1 {
+            let width = text(self.pixel_width).trim().parse::<u32>()
+                .map_err(|_| "Enter a positive pixel width.")?;
+            let height = text(self.pixel_height).trim().parse::<u32>()
+                .map_err(|_| "Enter a positive pixel height.")?;
+            if width == 0 || height == 0 {
+                return Err("Pixel dimensions must be positive.".into());
+            }
+            Ok(Sizing::Pixels(width, height))
+        } else {
+            let (_, width, height) = PRESETS.get(
+                usize::try_from(index - 1).map_err(|_| "Choose a sizing mode.")?
+            ).ok_or("Choose a sizing mode.")?;
+            Ok(Sizing::Pixels(*width, *height))
+        }
+    }
+
+    fn region_for(&self, display: &Display) -> Result<Rect, String> {
+        let region = match self.sizing()? {
+            Sizing::Inches(inches) => centered_region(display.bounds, self.physical_inches()?, inches)
+                .map_err(|e| e.to_string())?,
+            Sizing::Pixels(width, height) => centered_pixels(display.bounds, width, height)
+                .ok_or("Selected resolution exceeds the monitor's native dimensions.")?,
+        };
+        let work = display.work;
+        if region.x < work.left || region.y < work.top
+            || i64::from(region.x) + i64::from(region.width) > i64::from(work.right)
+            || i64::from(region.y) + i64::from(region.height) > i64::from(work.bottom)
+        {
+            return Err("Region overlaps the taskbar/work area. Choose a smaller size.".into());
+        }
+        Ok(region)
     }
 
     fn region(&self) -> Result<Rect, String> {
+        self.region_for(&self.display()?)
+    }
+
+    fn mode_changed(&self) {
+        // SAFETY: all controls belong to our GUI thread.
+        unsafe {
+            let index = SendMessageW(self.size_mode, CB_GETCURSEL, 0, 0);
+            let custom = index == PRESETS.len() as isize + 1;
+            EnableWindow(self.desired, (index == 0) as i32);
+            EnableWindow(self.pixel_width, custom as i32);
+            EnableWindow(self.pixel_height, custom as i32);
+            if index > 0 && !custom {
+                if let Some((_, width, height)) = PRESETS.get((index - 1) as usize) {
+                    set_text(self.pixel_width, &width.to_string());
+                    set_text(self.pixel_height, &height.to_string());
+                }
+            }
+        }
+    }
+
+    fn save_default(&self) -> Result<String, String> {
         let physical = self.physical_inches()?;
-        let desired = text(self.desired)
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| "Enter a valid target diagonal.")?;
-        self.target
-            .as_ref()
-            .ok_or("Select a window first.")?
-            .region(physical, desired)
+        let display = self.display().or_else(|_| Display::of(self.host))?;
+        display.ppi(physical)?;
+        let sizing = self.sizing()?;
+        Preferences { physical, sizing }.save()?;
+        Ok("Default saved on this PC for this Windows user. No cloud sync.".into())
+    }
+
+    fn fit_selected(&mut self) -> Result<String, String> {
+        if self.target.as_ref().is_none_or(|target| target.original.is_none()) {
+            self.select_window()?;
+        }
+        let display = self.display()?;
+        let region = self.region_for(&display)?;
+        let ppi = display.ppi(self.physical_inches()?)?;
+        let target = self.target.as_mut().ok_or("Choose an application first.")?;
+        if normal_window(target.hwnd) {
+            return target.fit(region, ppi);
+        }
+        target.save_placement()?;
+        // SAFETY: the target has a validated identity and original placement.
+        // Start the timer before posting the restore request.
+        if unsafe { SetTimer(self.host, FIT_TIMER, 50, None) } == 0 {
+            return Err(last_error("Cannot start fit timer"));
+        }
+        if unsafe { ShowWindowAsync(target.hwnd, SW_RESTORE) } == 0 {
+            unsafe { KillTimer(self.host, FIT_TIMER) };
+            return Err(last_error("Cannot restore selected window"));
+        }
+        self.pending_fit = Some((region, ppi, display.handle, Instant::now()));
+        Ok("Restoring selected window before fitting...".into())
+    }
+
+    fn cancel_fit(&mut self) {
+        self.pending_fit = None;
+        // SAFETY: own GUI timer.
+        unsafe { KillTimer(self.host, FIT_TIMER) };
+    }
+
+    fn check_fit(&mut self) {
+        let Some((region, ppi, monitor, started)) = self.pending_fit else { return; };
+        let result = if let Some(target) = self.target.as_mut() {
+            if !target.valid() || started.elapsed() > Duration::from_secs(3) {
+                Err("Fit timed out or window closed. Restore remains available.".into())
+            } else if !normal_window(target.hwnd) {
+                return;
+            } else if unsafe { MonitorFromWindow(target.hwnd, MONITOR_DEFAULTTONEAREST) } != monitor {
+                Err("Window moved to another monitor. Restore and try again.".into())
+            } else {
+                target.fit(region, ppi)
+            }
+        } else {
+            Err("Selected window is missing.".into())
+        };
+        self.cancel_fit();
+        self.message(&result.unwrap_or_else(|e| e));
     }
 
     fn clear_ruler(&mut self) {
@@ -586,7 +728,7 @@ impl App {
                 return Err(last_error("Cannot read ruler space"));
             }
             let margin = 16 * self.scale / 96;
-            let available = (client.right - 2 * margin).min(display.bounds.width as i32);
+            let available = (client.right - 2 * margin).min(344 * self.scale / 96).min(display.bounds.width as i32);
             if available < 20 {
                 return Err("Not enough space to draw a ruler.".into());
             }
@@ -868,12 +1010,7 @@ impl App {
         let display = Display::of(self.host)?;
         let physical = self.physical_inches()?;
         display.ppi(physical)?;
-        let desired = text(self.desired)
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| "Enter a valid target diagonal.")?;
-        let region = centered_region(display.bounds, physical, desired)
-            .map_err(|e| e.to_string())?;
+        let region = self.region_for(&display)?;
         let mut workspace = Workspace::new(self.host, &display, region)?;
         // SAFETY: timer belongs to the GUI thread. Drop releases the hotkey
         // if timer registration fails before any windows are modified.
@@ -985,6 +1122,9 @@ impl App {
     }
 
     fn action(&mut self, id: usize) -> Result<String, String> {
+        if self.pending_fit.is_some() && id != RESTORE {
+            return Err("Wait for the selected window to finish restoring, or click Restore.".into());
+        }
         if id == WORKSPACE_OFF || (id == RESTORE && self.workspace.is_some()) {
             return self.stop_workspace(true);
         }
@@ -1018,14 +1158,8 @@ impl App {
                     r.width, r.height, r.x, r.y, cm_w, cm_h, diagonal, ppi
                 ))
             }
-            FIT => {
-                let r = self.region()?;
-                let ppi = self.display()?.ppi(self.physical_inches()?)?;
-                self.target
-                    .as_mut()
-                    .ok_or("Select a window first.")?
-                    .fit(r, ppi)
-            }
+            FIT => self.fit_selected(),
+            SAVE_DEFAULT => self.save_default(),
             DETECT => {
                 let display = self.display()?;
                 let inches = display
@@ -1045,6 +1179,7 @@ impl App {
             WORKSPACE_ON => self.enable_workspace(),
             VIRTUAL_ON => self.enable_virtual(),
             RESTORE => {
+                self.cancel_fit();
                 self.disable_virtual();
                 self.disable_matte(true);
                 self.target.as_mut().ok_or("No target selected.")?.restore()
@@ -1055,34 +1190,29 @@ impl App {
 
     fn refresh_windows(&mut self) -> Result<String, String> {
         let choices = window_choices()?;
-        // SAFETY: the combobox belongs to this GUI thread. CB_ADDSTRING copies
-        // each NUL-terminated string before returning.
-        unsafe {
-            SendMessageW(self.window_list, CB_RESETCONTENT, 0, 0);
-        }
-        self.choices.clear();
-        for choice in choices {
-            let label = wide(&format!("{} [PID {}]", choice.title, choice.process));
-            let index = unsafe {
-                SendMessageW(self.window_list, CB_ADDSTRING, 0, label.as_ptr() as LPARAM)
-            };
-            if index < 0 {
-                return Err("Cannot populate window list. Click Refresh.".into());
+        let count = choices.len();
+        if self.choices != choices {
+            // SAFETY: listbox belongs to our GUI thread; preserve selected HWND.
+            let previous = unsafe { SendMessageW(self.window_list, LB_GETCURSEL, 0, 0) };
+            let identity = usize::try_from(previous).ok().and_then(|i| self.choices.get(i))
+                .map(|c| (c.hwnd, c.process, c.thread));
+            unsafe { SendMessageW(self.window_list, LB_RESETCONTENT, 0, 0) };
+            self.choices.clear();
+            for choice in choices {
+                let state = if choice.resizable { choice.state } else { "Not resizable" };
+                let label = wide(&format!("[{state}] {} (PID {})", choice.title, choice.process));
+                let index = unsafe { SendMessageW(self.window_list, LB_ADDSTRING, 0, label.as_ptr() as LPARAM) };
+                if index < 0 {
+                    return Err("Cannot populate application list.".into());
+                }
+                self.choices.push(choice);
             }
-            self.choices.push(choice);
+            if let Some(index) = self.choices.iter().position(|c| Some((c.hwnd, c.process, c.thread)) == identity) {
+                unsafe { SendMessageW(self.window_list, LB_SETCURSEL, index, 0) };
+            }
         }
-        if self.choices.is_empty() {
-            return Ok(
-                "No eligible windows. Open an app, restore it down from maximized, then Refresh."
-                    .into(),
-            );
-        }
-        // SAFETY: index zero exists in our unsorted combobox.
-        unsafe { SendMessageW(self.window_list, CB_SETCURSEL, 0, 0) };
-        Ok(format!(
-            "{} eligible windows. Choose one from the list and click Select.",
-            self.choices.len()
-        ))
+        set_text(self.list_count, &format!("Open applications ({count}) - updated automatically"));
+        Ok(format!("{count} open windows. Click a row, then Fit window, or double-click to select."))
     }
 
     fn select_window(&mut self) -> Result<String, String> {
@@ -1090,11 +1220,14 @@ impl App {
             return Err("Restore the fitted window before selecting another.".into());
         }
         // SAFETY: this is our own live combobox; CB_GETCURSEL returns an index.
-        let index = unsafe { SendMessageW(self.window_list, CB_GETCURSEL, 0, 0) };
+        let index = unsafe { SendMessageW(self.window_list, LB_GETCURSEL, 0, 0) };
         let choice = usize::try_from(index)
             .ok()
             .and_then(|i| self.choices.get(i))
             .ok_or("Choose a window from the list first.")?;
+        if !choice.resizable {
+            return Err("This application is listed but does not support resizing.".into());
+        }
         let hwnd = choice.hwnd;
         let mut process = 0;
         // SAFETY: process is writable and HWND is opaque; revalidate before capture.
@@ -1120,10 +1253,11 @@ impl App {
             set_text(self.source, "Size source: manual; Detect EDID or use ruler");
         }
         self.target = Some(target);
-        self.action(PREVIEW)
+        Ok(format!("Selected: {}. Click Fit window or Preview.", text(hwnd)))
     }
 
     fn close(&mut self) -> bool {
+        self.cancel_fit();
         if self.workspace.is_some() {
             if let Err(error) = self.stop_workspace(false) {
                 // SAFETY: valid UTF-16 message and our own GUI owner.
@@ -1167,6 +1301,20 @@ unsafe extern "system" fn window_proc(
     match message {
         WM_COMMAND => {
             let id = wparam & 0xffff;
+            let notification = wparam >> 16;
+            if (id == SIZE_MODE && notification == CBN_SELCHANGE as usize) || (id == WINDOW_LIST && notification == LBN_DBLCLK as usize) {
+                APP.with(|slot| {
+                    if let Ok(mut slot) = slot.try_borrow_mut() {
+                        if let Some(app) = slot.as_mut() {
+                            if id == SIZE_MODE { app.mode_changed(); } else {
+                                let result = app.action(PICK);
+                                app.message(&result.unwrap_or_else(|e| e));
+                            }
+                        }
+                    }
+                });
+                return 0;
+            }
             if matches!(
                 id,
                 PICK
@@ -1183,6 +1331,7 @@ unsafe extern "system" fn window_proc(
                     | VIRTUAL_OFF
                     | WORKSPACE_ON
                     | WORKSPACE_OFF
+                    | SAVE_DEFAULT
             ) && wparam >> 16 == 0
             {
                 APP.with(|slot| {
@@ -1221,6 +1370,20 @@ unsafe extern "system" fn window_proc(
                         app.message(&report.unwrap_or_else(|e| e));
                         // SAFETY: reveal our own control window even without matte.
                         unsafe { ShowWindow(app.host, SW_RESTORE) };
+                    }
+                }
+            });
+            return 0;
+        }
+        WM_TIMER if wparam == LIST_TIMER || wparam == FIT_TIMER => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        if wparam == FIT_TIMER {
+                            app.check_fit();
+                        } else if app.matte.is_none() {
+                            let _ = app.refresh_windows();
+                        }
                     }
                 }
             });
@@ -1399,8 +1562,8 @@ pub fn run() -> Result<(), String> {
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            600 * scale / 96,
-            740 * scale / 96,
+            850 * scale / 96,
+            640 * scale / 96,
             null_mut(),
             null_mut(),
             instance,
@@ -1411,185 +1574,77 @@ pub fn run() -> Result<(), String> {
         }
         let add =
             |class, label, id, style, bounds| control(host, class, label, id, style, bounds, scale);
-        add(
-            "STATIC",
-            "Physical monitor diagonal (inches):",
-            0,
-            0,
-            (16, 20, 280, 24),
-        )?;
-        let physical = add(
-            "EDIT",
-            "55",
-            0,
-            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32,
-            (310, 18, 110, 26),
-        )?;
-        add(
-            "STATIC",
-            "Target diagonal (inches):",
-            0,
-            0,
-            (16, 58, 280, 24),
-        )?;
-        let desired = add(
-            "EDIT",
-            "32",
-            0,
-            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32,
-            (310, 56, 110, 26),
-        )?;
-        let window_list = add(
-            "COMBOBOX",
-            "",
-            0,
-            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32,
-            (16, 100, 300, 240),
-        )?;
-        add(
-            "BUTTON",
-            "Refresh",
-            REFRESH,
-            WS_TABSTOP,
-            (326, 100, 105, 30),
-        )?;
-        add(
-            "BUTTON",
-            "Select",
-            PICK,
-            WS_TABSTOP,
-            (441, 100, 105, 30),
-        )?;
-        add(
-            "BUTTON",
-            "Preview",
-            PREVIEW,
-            WS_TABSTOP,
-            (435, 184, 110, 34),
-        )?;
-        let selected = add("STATIC", "No target selected", 0, 0, (16, 146, 430, 28))?;
-        add("BUTTON", "Fit window", FIT, WS_TABSTOP, (16, 184, 210, 34))?;
-        add(
-            "BUTTON",
-            "Restore",
-            RESTORE,
-            WS_TABSTOP,
-            (238, 184, 182, 34),
-        )?;
-        let status = add(
-            "STATIC",
-            "Enter sizes, then select a normal application window.",
-            0,
-            0,
-            (16, 232, 550, 65),
-        )?;
-        let source = add("STATIC", "Size source: manual", 0, 0, (16, 294, 550, 22))?;
-        let ruler_label = add(
-            "STATIC",
-            "Show ruler on target monitor.",
-            0,
-            0,
-            (16, 316, 550, 22),
-        )?;
+        let prefs = Preferences::load().unwrap_or_default();
+        add("STATIC", "Physical monitor (inches):", 0, 0, (16, 16, 235, 24))?;
+        let physical = add("EDIT", &prefs.physical.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (250, 14, 110, 26))?;
+        add("STATIC", "Workspace size / resolution:", 0, 0, (16, 52, 235, 24))?;
+        let size_mode = add("COMBOBOX", "", SIZE_MODE, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, (16, 78, 344, 300))?;
+        let mut selected_mode = 0;
+        let mut desired_value = 32.0;
+        let (mut width_value, mut height_value) = (1920, 1080);
+        let mut labels = vec!["Physical size (inches)"];
+        labels.extend(PRESETS.iter().map(|(label, _, _)| *label));
+        labels.push("Custom resolution");
+        for label in labels {
+            let value = wide(label);
+            if SendMessageW(size_mode, CB_ADDSTRING, 0, value.as_ptr() as LPARAM) < 0 {
+                return Err("Cannot populate resolution presets.".into());
+            }
+        }
+        match prefs.sizing {
+            Sizing::Inches(inches) => desired_value = inches,
+            Sizing::Pixels(width, height) => {
+                width_value = width;
+                height_value = height;
+                selected_mode = PRESETS.iter().position(|(_, w, h)| *w == width && *h == height)
+                    .map_or(PRESETS.len() + 1, |i| i + 1);
+            }
+        }
+        SendMessageW(size_mode, CB_SETCURSEL, selected_mode, 0);
+        add("STATIC", "Inches:", 0, 0, (16, 116, 62, 24))?;
+        let desired = add("EDIT", &desired_value.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (78, 112, 66, 26))?;
+        add("STATIC", "Pixels:", 0, 0, (154, 116, 54, 24))?;
+        let pixel_width = add("EDIT", &width_value.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (207, 112, 65, 26))?;
+        add("STATIC", "x", 0, 0, (275, 116, 12, 24))?;
+        let pixel_height = add("EDIT", &height_value.to_string(), 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (290, 112, 70, 26))?;
+        add("BUTTON", "Save as PC default", SAVE_DEFAULT, WS_TABSTOP, (16, 150, 170, 32))?;
+        add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (190, 150, 170, 32))?;
+        add("BUTTON", "Enable workspace", WORKSPACE_ON, WS_TABSTOP, (16, 196, 170, 32))?;
+        add("BUTTON", "Disable workspace", WORKSPACE_OFF, WS_TABSTOP, (190, 196, 170, 32))?;
+        let workspace_status = add("STATIC", "Workspace: off", 0, 0, (16, 234, 350, 44))?;
+        let source = add("STATIC", "Size source: manual / local default", 0, 0, (16, 282, 350, 28))?;
+        let ruler_label = add("STATIC", "Show ruler on target monitor.", 0, 0, (16, 310, 350, 26))?;
         let bar = add("STATIC", "", 0, BLACK_RECT, (16, 338, 1, 5))?;
         ShowWindow(bar, SW_HIDE);
-        add(
-            "BUTTON",
-            "Detect EDID size",
-            DETECT,
-            WS_TABSTOP,
-            (16, 357, 160, 30),
-        )?;
-        add(
-            "BUTTON",
-            "Show ruler",
-            RULER,
-            WS_TABSTOP,
-            (186, 357, 140, 30),
-        )?;
-        add("STATIC", "Measured cm:", 0, 0, (16, 401, 116, 24))?;
-        let measurement = add(
-            "EDIT",
-            "",
-            0,
-            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32,
-            (138, 397, 100, 26),
-        )?;
-        add(
-            "BUTTON",
-            "Calibrate",
-            CALIBRATE,
-            WS_TABSTOP,
-            (248, 395, 170, 30),
-        )?;
-        add(
-            "BUTTON",
-            "Enable matte",
-            MATTE_ON,
-            WS_TABSTOP,
-            (16, 440, 210, 34),
-        )?;
-        add(
-            "BUTTON",
-            "Disable matte",
-            MATTE_OFF,
-            WS_TABSTOP,
-            (238, 440, 182, 34),
-        )?;
-        add(
-            "STATIC",
-            "Emergency exit: Ctrl+Alt+M (matte only).",
-            0,
-            0,
-            (16, 485, 550, 24),
-        )?;
-        add(
-            "BUTTON",
-            "Enable virtual maximize",
-            VIRTUAL_ON,
-            WS_TABSTOP,
-            (16, 517, 210, 34),
-        )?;
-        add(
-            "BUTTON",
-            "Disable virtual maximize",
-            VIRTUAL_OFF,
-            WS_TABSTOP,
-            (238, 517, 210, 34),
-        )?;
-        let virtual_status = add(
-            "STATIC",
-            "Virtual maximize: off",
-            0,
-            0,
-            (16, 558, 550, 24),
-        )?;
-        add(
-            "BUTTON",
-            "Enable workspace",
-            WORKSPACE_ON,
-            WS_TABSTOP,
-            (16, 586, 210, 32),
-        )?;
-        add(
-            "BUTTON",
-            "Disable workspace",
-            WORKSPACE_OFF,
-            WS_TABSTOP,
-            (238, 586, 210, 32),
-        )?;
-        let workspace_status = add(
-            "STATIC",
-            "Workspace: off (Ctrl+Alt+Backspace to stop)",
-            0,
-            0,
-            (16, 625, 550, 44),
-        )?;
+        add("BUTTON", "Detect EDID size", DETECT, WS_TABSTOP, (16, 355, 170, 30))?;
+        add("BUTTON", "Show ruler", RULER, WS_TABSTOP, (190, 355, 170, 30))?;
+        add("STATIC", "Measured cm:", 0, 0, (16, 396, 110, 24))?;
+        let measurement = add("EDIT", "", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (126, 392, 92, 26))?;
+        add("BUTTON", "Calibrate", CALIBRATE, WS_TABSTOP, (224, 390, 136, 30))?;
+        add("BUTTON", "Enable matte", MATTE_ON, WS_TABSTOP, (16, 435, 170, 32))?;
+        add("BUTTON", "Disable matte", MATTE_OFF, WS_TABSTOP, (190, 435, 170, 32))?;
+        add("STATIC", "Matte: Ctrl+Alt+M | Workspace: Ctrl+Alt+Backspace", 0, 0, (16, 473, 350, 42))?;
+        let list_count = add("STATIC", "Open applications", 0, 0, (380, 16, 435, 24))?;
+        let window_list = add("LISTBOX", "", WINDOW_LIST, WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32, (380, 44, 435, 292))?;
+        add("BUTTON", "Refresh", REFRESH, WS_TABSTOP, (380, 344, 105, 30))?;
+        add("BUTTON", "Select", PICK, WS_TABSTOP, (490, 344, 105, 30))?;
+        add("BUTTON", "Fit window", FIT, WS_TABSTOP, (600, 344, 105, 30))?;
+        add("BUTTON", "Restore", RESTORE, WS_TABSTOP, (710, 344, 105, 30))?;
+        let selected = add("STATIC", "No target selected", 0, 0, (380, 380, 435, 32))?;
+        add("BUTTON", "Enable virtual maximize", VIRTUAL_ON, WS_TABSTOP, (380, 416, 213, 32))?;
+        add("BUTTON", "Disable virtual maximize", VIRTUAL_OFF, WS_TABSTOP, (600, 416, 215, 32))?;
+        let virtual_status = add("STATIC", "Virtual maximize: off", 0, 0, (380, 454, 435, 45))?;
+        let status = add("STATIC", "Choose a size and enable workspace, or choose an application and fit it.", 0, 0, (16, 524, 799, 70))?;
         APP.with(|slot| {
             *slot.borrow_mut() = Some(App {
                 host,
                 physical,
                 desired,
+                size_mode,
+                pixel_width,
+                pixel_height,
+                list_count,
+                pending_fit: None,
                 selected,
                 status,
                 source,
@@ -1608,10 +1663,14 @@ pub fn run() -> Result<(), String> {
                 choices: Vec::new(),
             });
             if let Some(app) = slot.borrow_mut().as_mut() {
+                app.mode_changed();
                 let result = app.refresh_windows();
                 app.message(&result.unwrap_or_else(|e| e));
             }
         });
+        if SetTimer(host, LIST_TIMER, 1500, None) == 0 {
+            APP.with(|slot| { if let Some(app) = slot.borrow().as_ref() { app.message("Automatic refresh unavailable; use Refresh."); } });
+        }
         ShowWindow(host, SW_SHOW);
         let mut msg = MSG::default();
         loop {
@@ -1619,6 +1678,7 @@ pub fn run() -> Result<(), String> {
             if result <= 0 {
                 APP.with(|slot| {
                     if let Some(mut app) = slot.borrow_mut().take() {
+                        app.cancel_fit();
                         let _ = app.stop_workspace(false);
                         app.disable_virtual();
                         app.disable_matte(false);
