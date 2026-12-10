@@ -1552,6 +1552,7 @@ pub fn run() -> Result<(), String> {
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hIcon: LoadIconW(instance, 1usize as *const u16),
             hbrBackground: GetSysColorBrush(COLOR_WINDOW),
             lpszClassName: class.as_ptr(),
             ..Default::default()

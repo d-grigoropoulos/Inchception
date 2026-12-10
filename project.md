@@ -397,3 +397,7 @@ User requested a small Restore button visible in matte without gestures. Use a s
 ## 29. Resolution presets, PC defaults and visible app list
 
 Add exact centered native-pixel geometry with tests, common presets plus custom positive width/height and retain physical diagonal mode. Both single-window and workspace sizing use the same validated geometry and work-area check. Persist selected sizing and physical diagonal locally per Windows user/machine; do not activate modes on launch. Replace hidden app combo with visible list, auto-refresh with HWND/PID/thread selection preservation, labels for minimized/maximized/non-resizable windows, manual refresh and double-click selection. Fit restores eligible minimized/maximized targets asynchronously after capturing original placement and uses a bounded timer. Keep actual monitor mode unchanged. No cloud builds; manual local verification required.
+
+## 30. Application icon
+
+Nested-screen identity: dark navy matte, pale outer display outline, cyan inner workspace. Keep a vector reference in assets and generate antialiased 16–256 px Windows icon resources with dependency-free build.rs for the existing MSVC toolchain. Embed into GUI and launcher using binary-specific linker arguments and load resource ID 1 in the main window class. Manual local update is required to rebuild the running launcher's executable. No hosted builds or binary uploads. Other targets retain their existing behavior. Local verification pending.
