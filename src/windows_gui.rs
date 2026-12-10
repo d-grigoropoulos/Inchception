@@ -31,6 +31,7 @@ use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, Unho
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const PICK: usize = 100;
@@ -658,7 +659,12 @@ impl App {
     }
 
     fn fit_selected(&mut self) -> Result<String, String> {
-        if self.target.as_ref().is_none_or(|target| target.original.is_none()) {
+        let index = unsafe { SendMessageW(self.window_list, LB_GETCURSEL, 0, 0) };
+        let choice = usize::try_from(index).ok().and_then(|i| self.choices.get(i))
+            .ok_or("Choose an application from the list first.")?;
+        if !self.target.as_ref().is_some_and(|target| {
+            target.valid() && target.hwnd == choice.hwnd && target.process == choice.process && target.thread == choice.thread
+        }) {
             self.select_window()?;
         }
         let display = self.display()?;
@@ -1219,7 +1225,7 @@ impl App {
         if self.target.as_ref().is_some_and(|t| t.original.is_some()) {
             return Err("Restore the fitted window before selecting another.".into());
         }
-        // SAFETY: this is our own live combobox; CB_GETCURSEL returns an index.
+        // SAFETY: this is our own live listbox; LB_GETCURSEL returns an index.
         let index = unsafe { SendMessageW(self.window_list, LB_GETCURSEL, 0, 0) };
         let choice = usize::try_from(index)
             .ok()
