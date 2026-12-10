@@ -8,7 +8,7 @@ Inchception aims to simulate a smaller physical workspace within a larger displa
 
 ## Current status
 
-Early geometry prototype. The CLI computes a centered native-pixel region for a target diagonal with the same aspect ratio as the host. It does not yet resize windows or render black matte overlays. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
+M1 Windows GUI prototype: select a normal resizable window, preview its target geometry, fit and restore its placement. The CLI remains available separately. Native behavior is pending manual verification; black matte overlays are not implemented. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
 
 ## Build and run locally
 
@@ -37,7 +37,7 @@ For an existing checkout, move the repository directory (including `.git`) rathe
 ```sh
 cargo build --locked
 cargo test --locked
-cargo run --locked -- 3840 2160 55 32
+cargo run --locked --bin inchception-cli -- 3840 2160 55 32
 cargo build --release --locked
 ```
 
@@ -49,12 +49,23 @@ Expected output:
 2234 x 1257 px at (803, 451)
 ```
 
-Run the release binary directly:
+Run the GUI on Windows: `.\target\release\inchception.exe` (or double-click it in File Explorer).
 
-- Windows (PowerShell): `.\target\release\inchception.exe 3840 2160 55 32`
-- macOS: `./target/release/inchception 3840 2160 55 32`
+Run the geometry CLI directly:
 
-No external crate dependencies, administrator privileges or GitHub Actions are needed for this prototype. The dimensions assume uniform pixel density and native aspect ratio.
+- Windows (PowerShell): `.\target\release\inchception-cli.exe 3840 2160 55 32`
+- macOS: `./target/release/inchception-cli 3840 2160 55 32`
+
+### Windows GUI usage
+
+1. Open a normal resizable application, such as Notepad. Restore it from maximized mode first.
+2. In Inchception, enter the physical monitor diagonal and desired diagonal in inches.
+3. Click **Select window (3 sec)**, then click the target window within three seconds. Return to Inchception and check the preview.
+4. Click **Fit window**. Click **Restore** to undo; closing Inchception attempts restoration. Choose a smaller size if the centered region overlaps the taskbar.
+
+The preview uses the target window's monitor and native desktop pixels. M1 sizes the outer Win32 rectangle, so invisible resize borders can make the visible frame slightly smaller. This version does not force fullscreen or maximized windows, hide unused pixels, change resolution, or manage multiple windows.
+
+The Windows GUI uses windows-sys (the first build may download crates); no administrator privileges or GitHub Actions are needed for normal local use. The dimensions assume uniform pixel density and native aspect ratio.
 
 ## Development
 

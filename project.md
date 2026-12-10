@@ -298,7 +298,7 @@ Local builds are a first-class requirement. GitHub Actions is an optional additi
 - Install stable Rust using [rustup](https://rustup.rs/). The initial crate uses Rust 2024 edition (minimum Rust 1.85).
 - On Windows, install the Visual Studio Build Tools with Desktop development with C++ (MSVC and Windows SDK). On macOS, install the Xcode command line tools with `xcode-select --install`.
 - Build locally on Windows or macOS. Linux is not a supported target or CI platform. The standard Windows checkout location is `C:\Development\Inchception`; on macOS, use `~/Development/Inchception`.
-- Keep Cargo.lock committed; use `--locked` for repeatable builds. The initial prototype has no external dependencies. Future native dependencies may require an initial download; do not require a network service at runtime.
+- Keep Cargo.lock committed; use `--locked` for repeatable builds. The Windows prototype uses windows-sys and windows-link; an initial build may require a crate download. Do not require a network service at runtime.
 - No administrator rights, custom drivers, installer or GitHub Actions are needed to run the initial executable.
 
 Windows (PowerShell):
@@ -326,10 +326,14 @@ cargo build --locked
 cargo test --locked
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
-cargo run --locked -- 3840 2160 55 32
+cargo run --locked --bin inchception-cli -- 3840 2160 55 32
 cargo build --release --locked
 ```
 
-The example prints a centered 2234 × 1257 pixel region at (803, 451). The first CLI is a geometry calculator only; native resizing and GUI are separate M1 tasks.
+The example prints a centered 2234 × 1257 pixel region at (803, 451). The separate CLI remains a geometry calculator. The Windows GUI launches without arguments.
 
-Run the release executable directly on Windows with `.\target\release\inchception.exe 3840 2160 55 32`, or on macOS with `./target/release/inchception 3840 2160 55 32`. Test window placement on a real Windows host once the platform adapter exists.
+Run the Windows GUI directly with `.\target\release\inchception.exe` and the CLI with `.\target\release\inchception-cli.exe 3840 2160 55 32`. On macOS use `./target/release/inchception-cli 3840 2160 55 32` until the native adapter exists. Test window placement on a real Windows host.
+
+## 15. M1 Windows prototype implementation note
+
+Use native Win32 controls through windows-sys for the first GUI rather than introducing egui immediately. The GUI is a Windows subsystem executable; inchception-cli preserves the geometry utility on both platforms. This reduces initial dependency count; the shared GUI framework remains an open decision for the macOS milestone. Select a target using an explicit three-second timer, preview the geometry, apply, and restore. Only normal visible, titled, resizable windows are eligible. Original WINDOWPLACEMENT is saved once before fitting; a per-window property and process/thread identity help reject recycled handles. On normal close attempt restoration. The initial prototype uses outer window rectangles and refuses regions overlapping the work area boundary; visible frame correction, DPI layout on monitor transitions, hung-window handling and manual Windows verification are follow-up tasks. No matte, cursor confinement or virtual maximize yet.
