@@ -954,13 +954,13 @@ impl App {
         let matte = Matte::enable(self.host, host, region)?;
         // SAFETY: register watchdog on our own live GUI window. If this fails,
         // local matte ownership drops every overlay and releases the hotkey.
-        if unsafe { SetTimer(self.host, MATTE_TIMER, 1000, None) } == 0 {
+        if unsafe { SetTimer(self.host, MATTE_TIMER, 500, None) } == 0 {
             return Err(last_error("Cannot start matte safety timer"));
         }
         self.matte = Some(matte);
         // SAFETY: minimize our own control window, not the target.
         unsafe { ShowWindow(self.host, SW_MINIMIZE) };
-        Ok("Matte active. Ctrl+Alt+M disables it; Restore remains separate.".into())
+        Ok("Matte active. Click floating Restore to exit; Ctrl+Alt+M removes matte only.".into())
     }
 
     fn check_matte(&mut self) {
@@ -978,6 +978,9 @@ impl App {
         if !valid {
             self.disable_matte(true);
             self.message("Matte removed: target or display geometry changed.");
+        } else if let Err(error) = matte.keep_restore_visible() {
+            self.disable_matte(true);
+            self.message(&format!("Matte removed: {error}"));
         }
     }
 
@@ -1192,6 +1195,23 @@ unsafe extern "system" fn window_proc(
                 });
                 return 0;
             }
+        }
+        windows_matte::RESTORE_EVENT => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        if app.matte.as_ref().is_some_and(|matte| {
+                            matte.is_restore_source(wparam as HWND)
+                        }) {
+                            let report = app.action(RESTORE);
+                            app.message(&report.unwrap_or_else(|e| e));
+                            // SAFETY: restore our own control panel without relying on gestures.
+                            unsafe { ShowWindow(app.host, SW_RESTORE) };
+                        }
+                    }
+                }
+            });
+            return 0;
         }
         WM_HOTKEY if wparam == windows_workspace::HOTKEY as usize => {
             APP.with(|slot| {
