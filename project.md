@@ -290,3 +290,30 @@ A local Windows executable that lets the user select a display, enter physical a
 - Keep unsafe code isolated with safety comments and ownership/lifetime invariants.
 - Never add telemetry, network calls, admin privileges or display drivers without explicit design approval.
 - Prefer a working, reversible M1 before adding overlays, tray integration or workspace automation.
+
+## 14. Local development and builds
+
+Local builds are a first-class requirement. GitHub Actions is an optional additional verification layer, not a prerequisite for compiling, testing or running Inchception.
+
+- Install stable Rust using [rustup](https://rustup.rs/). The initial crate uses Rust 2024 edition (minimum Rust 1.85).
+- On Windows, install the Visual Studio Build Tools with Desktop development with C++ (MSVC and Windows SDK). On macOS, install the Xcode command line tools with `xcode-select --install`.
+- Build on the target operating system for native integration. The portable geometry core and CLI can also be built on Linux.
+- Keep Cargo.lock committed; use `--locked` for repeatable builds. The initial prototype has no external dependencies. Future native dependencies may require an initial download; do not require a network service at runtime.
+- No administrator rights, custom drivers, installer or GitHub Actions are needed to run the initial executable.
+
+From a local terminal:
+
+```sh
+git clone https://github.com/d-grigoropoulos/Inchception.git
+cd Inchception
+cargo build --locked
+cargo test --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo run --locked -- 3840 2160 55 32
+cargo build --release --locked
+```
+
+The example prints a centered 2234 × 1257 pixel region at (803, 451). The first CLI is a geometry calculator only; native resizing and GUI are separate M1 tasks.
+
+Run the release executable directly on Windows with `.\target\release\inchception.exe 3840 2160 55 32`, or on macOS/Linux with `./target/release/inchception 3840 2160 55 32`. Test window placement on a real Windows host once the platform adapter exists.
