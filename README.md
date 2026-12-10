@@ -91,3 +91,23 @@ For more accurate calibration:
 5. Click **Preview**, then **Fit window**. The app reports predicted and observed visible-frame dimensions in pixels, centimetres and inches. These are estimates based on the entered or calibrated physical size, not direct physical measurements.
 
 The app now compensates for invisible Win32 borders using DWM extended frame bounds and checks the resulting visible rectangle. Some windows may adjust their bounds, and the result depends on accurate calibration, native mapping and square pixels. Recalibrate after changing display mode, TV overscan, or scaling behavior. The ruler itself is not a traceable measuring instrument; use a real ruler. Manual input remains available.
+
+## One-command Windows update
+
+Close Inchception normally, then open PowerShell 7. The first time only, pull the new script:
+
+```powershell
+cd C:\Development\Inchception
+git pull --ff-only
+```
+
+For subsequent updates, run:
+
+```powershell
+cd C:\Development\Inchception
+.\update.ps1
+```
+
+The script uses its own directory as the checkout root, refuses a dirty working tree or a branch other than main, checks that Inchception is closed, pulls using fast-forward only, builds locked release binaries locally, and launches the GUI only after a successful build. It never resets Git or forcibly terminates the application. Use `.\update.ps1 -NoLaunch` to update and build without opening the GUI. If script execution is blocked, review the script and use `pwsh -NoProfile -ExecutionPolicy Bypass -File .\update.ps1` for that invocation only. No permanent execution-policy change is needed.
+
+This is a development convenience script, not an automatic updater or installer. macOS continues to use the documented manual Cargo build commands.

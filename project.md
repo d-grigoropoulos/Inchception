@@ -346,3 +346,7 @@ Use native Win32 controls through windows-sys for the first GUI rather than intr
 - Use DWM extended visible frame bounds to compute invisible border insets, expand the requested Win32 outer rectangle, and read the resulting visible frame to report actual pixel extent and estimated physical dimensions. Reject unavailable or unusual bounds rather than silently claiming precision.
 - A post-fit readout is not an independent physical measurement. Verify with a physical ruler; mirrored displays, display mode changes, non-native scaling, overscan and application constraints can affect accuracy.
 - Native Windows validation, graphical monitor thumbnail, DPI layout on monitor transitions and macOS calibration integration remain follow-up tasks.
+
+## 17. Local Windows update workflow
+
+The Windows checkout at `C:\Development\Inchception` includes `update.ps1`, a manually invoked PowerShell 7 development helper. Close the GUI normally before updating. The helper uses a clean main branch, fast-forward-only Git pull, a locked local release build of both binaries and launches only on build success. It must not reset or discard local changes, kill the running application, elevate privileges, change system execution policy or run in the background. Provide a NoLaunch switch. The build remains local; CI is supplementary. macOS uses the manual build workflow until a native helper is needed. See README for first-time bootstrap and usage.
