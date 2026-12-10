@@ -1,0 +1,292 @@
+# Inchception
+
+> A screen within a screen.
+
+A Rust-powered window management utility for people whose monitors are bigger than their ambitions
+
+**Status:** Proposed design · **Version:** 0.1 planning · **Scope:** Personal desktop utility
+
+## 1. Vision
+
+Inchception is a lightweight native desktop utility written in Rust. It lets a user define a physically smaller workspace inside a large monitor by specifying a target diagonal in inches. For example, a 55-inch 4K television can host a centered 32-inch working area, with the remaining screen optionally masked in black.
+
+The initial implementation manages real application windows rather than emulating a display device. It preserves the host display's resolution, scaling and refresh rate; it does not promise that applications will render at a different monitor's pixel density.
+
+## 2. Goals and design principles
+
+- Specify the workspace in physical inches, not just pixels.
+- Preserve native rendering without screen capture, image resampling or video streaming.
+- Offer a quick, reversible way to resize and position windows.
+- Optionally mask unused display areas with black overlays.
+- Keep resource usage low: event-driven operation, no continuous rendering when idle, and no unnecessary background polling.
+- Keep all settings local; no account, telemetry, network service or commercial features.
+- Build Windows first while keeping geometry, configuration and interfaces portable to macOS.
+- Prefer simple, documented OS APIs and narrowly scoped unsafe code over drivers or unsupported system modifications.
+- Never trap the user: always provide an emergency exit, even with overlays or cursor confinement enabled.
+
+## 3. Non-goals (initial versions)
+
+- A true OS-recognized virtual monitor, GPU driver or display driver.
+- Changing the physical monitor's resolution, EDID, HDR settings, refresh rate or system-wide DPI scaling.
+- Guaranteeing exclusive fullscreen games, protected/elevated windows or all application popups stay in the virtual region.
+- Forcing applications below their minimum window size.
+- Multi-monitor desktop virtualization, remote streaming, screen recording or OCR.
+- Commercial distribution, licensing infrastructure or automatic updates.
+
+## 4. User experience
+
+1. Open Inchception from its tray/menu-bar icon.
+2. Select the physical monitor and verify its diagonal (manual entry is always available).
+3. Choose a target diagonal, e.g. 24, 27, 32 or 42 inches, or enter a custom size.
+4. Choose aspect ratio and alignment. The initial prototype uses the host aspect ratio and centered placement; other options follow later.
+5. Preview the physical dimensions and pixel rectangle.
+6. Apply to the selected application window. In workspace mode, optionally mask the area outside the rectangle and keep eligible windows inside it.
+7. Use a restore/disable action or global emergency shortcut to return to normal desktop use.
+
+### Proposed modes
+
+| Mode | Behavior | Milestone |
+| --- | --- | --- |
+| Window fit | Resize and move a selected window into the target region; restore its prior placement. | M1 |
+| Matte | Four non-activating black overlays outside the region; selected window remains visible. | M2 |
+| Workspace | Best-effort confinement and virtual maximize for eligible windows. | M3 |
+| Gaming | Fit compatible borderless/windowed games; no exclusive fullscreen guarantees. | Optional |
+| True virtual display | OS-recognized logical display, potentially with a separate mirror/presentation surface. | Research only |
+
+### Minimal interface
+
+A small egui settings window with monitor selector, physical size, target size, preview, Apply, Restore and a masking toggle once supported. Show the effective pixel dimensions, alignment and whether the feature is enabled. Keep the tray/menu-bar icon available when settings close. Provide clear errors instead of silently resizing a different window.
+
+Suggested shortcuts (configurable; register only if available): Ctrl+Alt+I to toggle workspace mode; Ctrl+Alt+Backspace to disable masking/confinement and release the cursor. On macOS, choose platform-appropriate defaults after checking collisions. Include a tray Disable/Restore command and ensure the emergency shortcut works before enabling confinement.
+
+## 5. Physical geometry
+
+### Inputs and coordinate systems
+
+- Host monitor active physical width and height in millimetres, preferably from reliable metadata; allow manual calibration (EDID may be missing, rounded or incorrect).
+- Host monitor rectangle in native desktop pixels, including signed origin for multi-monitor layouts.
+- Host aspect ratio and target aspect ratio, with positive finite dimensions.
+- Target diagonal in inches; 1 inch = 25.4 mm.
+- OS coordinate transforms and scale factor. Windows DPI-aware screen coordinates and macOS logical points must not be mixed with backing pixels.
+
+For target diagonal `D` and aspect ratio `a:b`:
+
+```text
+width_mm  = D * 25.4 * a / sqrt(a*a + b*b)
+height_mm = D * 25.4 * b / sqrt(a*a + b*b)
+width_px  = round(width_mm  * host_width_px  / host_width_mm)
+height_px = round(height_mm * host_height_px / host_height_mm)
+x = host_x + floor((host_width_px  - width_px)  / 2)
+y = host_y + floor((host_height_px - height_px) / 2)
+```
+
+When target and host share aspect ratio and the host pixels are square, the shortcut is `target_px = round(host_px * target_diagonal / host_diagonal)` independently for each axis. Reject out-of-range or physically impossible configurations instead of silently distorting them. Convert the final region into platform coordinates; account for native window borders, taskbar/Dock and actual available work area according to mode. If the region overlaps a reserved work area, show a warning or offer an explicit fit-to-work-area alternative (which may change the realized diagonal).
+
+### Reference case: 55-inch 4K, 16:9 → 32-inch 16:9
+
+| Property | Host | Workspace |
+| --- | --- | --- |
+| Diagonal | 55 in | 32 in |
+| Dimensions | 3840 × 2160 px | 2234 × 1257 px |
+| Physical width | ~121.8 cm | ~70.8 cm |
+| Physical height | ~68.5 cm | ~39.8 cm |
+| Pixel density | ~80.1 PPI | same |
+| Area occupied | 100% | ~33.85% |
+
+Centered desktop-pixel rectangle on a monitor at (0,0): `(803,451,2234,1257)` as `(x,y,width,height)`. Odd-pixel remainders go to the right/bottom. Geometry uses the actual active display area rather than nominal marketed dimensions wherever available.
+
+The workspace is **not** a 32-inch 4K monitor: it uses the host panel's native pixels. Achieving higher pixel density physically would require a different panel. Display scaling remains unchanged.
+
+## 6. Architecture
+
+```text
+               UI (egui / eframe)
+                 Tray / Hotkeys
+                        |
+                Application state
+                        |
+       +----------------+----------------+
+       | Shared core: geometry, config,  |
+       | window policy, session state    |
+       +----------------+----------------+
+                        |
+                 Platform traits
+                 /              \
+        Windows / Win32     macOS / AppKit + AX
+          windows crate       objc2 bindings
+```
+
+Keep pure computations independent of any OS or UI. Represent platform window and monitor identities with opaque handles; never assume that handles remain valid after window destruction or display changes. Normalize coordinates into a shared model and convert at platform boundaries. Let the platform adapters own resources, subscriptions, overlays and permission checks. Event-driven window notifications are preferred, with bounded reconciliation only when required. Debounce/coalesce events and suppress feedback from the app's own window updates. UI and platform APIs must respect their required thread affinity.
+
+### Suggested repository layout
+
+```text
+inchception/
+├── Cargo.toml
+├── Cargo.lock
+├── README.md
+├── project.md
+├── .gitignore
+├── .github/workflows/ci.yml
+├── src/
+│   ├── main.rs
+│   ├── app.rs
+│   ├── core/
+│   │   ├── mod.rs
+│   │   ├── geometry.rs
+│   │   ├── config.rs
+│   │   └── session.rs
+│   ├── platform/
+│   │   ├── mod.rs
+│   │   ├── windows.rs
+│   │   └── macos.rs
+│   ├── ui.rs
+│   ├── overlay.rs
+│   ├── hotkeys.rs
+│   └── tray.rs
+└── tests/
+    └── geometry.rs
+```
+
+Start with only the files needed for M1; add modules as they acquire responsibilities. A single binary crate is sufficient initially. Split into workspace crates only when justified. Use conditional compilation and target-specific dependencies. Keep Cargo.lock committed for reproducible application builds.
+
+### Candidate dependencies
+
+| Purpose | Proposed crate |
+| --- | --- |
+| GUI | `egui`, `eframe` |
+| Windows API bindings | `windows` (windows-rs) |
+| macOS native bindings | `objc2`, relevant framework bindings; Accessibility FFI as required |
+| Tray/menu bar | `tray-icon` |
+| Global shortcuts | `global-hotkey` or native registration |
+| Configuration | `serde`, `toml`, `directories` |
+| Error handling / logging | `thiserror`, `tracing` (only as needed) |
+
+Dependencies are candidates, not locked commitments. Check compatibility, licenses, and supported APIs before adding them. Use stable Rust; choose minimum supported Rust version after dependency selection. Prefer native API calls over introducing libraries for trivial operations.
+
+## 7. Platform design
+
+### Windows (first target: Windows 11)
+
+- Declare per-monitor DPI awareness (prefer Per-Monitor V2) before creating windows.
+- Enumerate monitors and obtain monitor/work-area bounds with Win32 APIs. Use display metadata where reliable, manual dimensions otherwise.
+- Identify the user's intended target window before the settings UI takes focus, or provide an explicit picker. Exclude Inchception's own windows, shell windows, minimized/cloaked windows and windows that cannot be safely managed.
+- Query placement and extended frame bounds (`GetWindowPlacement`, `GetWindowRect`, `DwmGetWindowAttribute`) as appropriate. Restore via saved placement; account for invisible resize borders, non-client metrics and maximized state.
+- Apply geometry with `SetWindowPos`; check errors and re-read actual bounds, since the target may refuse or adjust the requested size.
+- Use `SetWinEventHook` or suitable native notifications for later workspace management. External maximize/confinement is best-effort; do not inject code into other processes.
+- Build matte with up to four borderless, non-activating, taskbar-hidden overlay windows. Handle Z-order, display changes and gaps/overlaps carefully. Masking alone does not restrict window movement or mouse input.
+- Optional cursor confinement may use `ClipCursor` only while explicitly enabled, with guaranteed release on normal exit and a recovery path for abnormal termination.
+- Respect privilege boundaries; do not automatically elevate to control protected windows.
+
+### macOS (later milestone)
+
+- Use AppKit/Core Graphics for display geometry and scale conversion; require manual calibration when metadata is unreliable.
+- Use Accessibility APIs (`AXUIElement`) to query and move/resize eligible windows after user-granted permission. Detect permission denial and degrade gracefully.
+- Implement masking using native overlay windows. Test Spaces, menu bar, Dock, fullscreen transitions, Retina scaling and display changes.
+- Native fullscreen and maximize/zoom behavior cannot be assumed to match Windows. Document limitations; avoid private APIs in the baseline.
+
+Reference starting points: [Microsoft Win32 window management](https://learn.microsoft.com/en-us/windows/win32/winmsg/windows), [windows-rs](https://github.com/microsoft/windows-rs), [Apple AXUIElement](https://developer.apple.com/documentation/applicationservices/axuielement), [objc2](https://github.com/madsmtm/objc2).
+
+## 8. State, settings and recovery
+
+Use explicit states: Disabled → Applying → Active → Restoring → Disabled, with an error path that tears down overlays, releases the cursor and reports any incomplete restoration. Repeated Apply/Restore actions must be safe and idempotent where possible. Record original window placements once per active session, before changing them. Do not overwrite originals when reacting to subsequent user or system changes. Validate identity before restoring; if a window closed, skip it. Handle partial failures and display disconnects by disabling the session and restoring only where safe. Never restore unrelated windows by reusing stale handles.
+
+Example proposed TOML (schema not final):
+
+```toml
+schema_version = 1
+
+[display]
+physical_diagonal_inches = 55.0
+
+[workspace]
+target_diagonal_inches = 32.0
+aspect_ratio = "native"
+alignment = "center"
+mask_unused_area = false
+confine_cursor = false
+
+[behavior]
+restore_on_exit = true
+start_enabled = false
+```
+
+Store settings in the OS-standard per-user configuration directory. Validate values and fall back safely on corrupt settings. Persist configuration atomically. Do not enable masking or confinement automatically on startup in early versions. For later crash recovery, consider a local session journal with identity validation and an optional independent watchdog before enabling persistent cursor confinement; do not claim perfect recovery after a forced process kill. On restart offer an explicit recovery action only for validated windows. Matte windows should disappear when their owning process exits.
+
+## 9. Development milestones and acceptance criteria
+
+### M0 — Repository and design
+- [ ] Create GitHub repository, Rust .gitignore and README.
+- [ ] Commit this project specification.
+- [ ] Initialize stable Rust binary project and CI.
+
+### M1 — Window fit (first usable prototype)
+- [ ] Implement pure geometry and unit tests.
+- [ ] Detect/select Windows display; enter physical diagonal manually.
+- [ ] Choose target size and preview region in a small GUI.
+- [ ] Select an eligible window, save its original placement, fit and restore it.
+- [ ] Validate actual resized bounds and report failures.
+
+Acceptance: on a 55-inch 3840×2160 display at supported scale settings, target geometry computes to 2234×1257 pixels for 32 inches. A normal resizable test window fits within the region to within two pixels where OS constraints permit; restoring returns it to its original placement/state. No display resolution changes or overlays required.
+
+### M2 — Matte and controls
+- [ ] Add four black overlays outside the region and remove them cleanly.
+- [ ] Add tray controls, global emergency shortcut and persistent settings.
+- [ ] Test display disconnect, sleep/wake, exit, shortcut conflicts and overlay cleanup.
+
+Acceptance: matte covers only the outside region, does not take focus, and can always be disabled via verified controls. Exit removes all overlays and attempts safe restoration. Masking is visual only, not a security boundary.
+
+### M3 — Best-effort workspace
+- [ ] Add eligible-window policy and event-driven resize/confinement.
+- [ ] Add virtual maximize, alignment and aspect-ratio controls.
+- [ ] Support multiple physical monitors and profiles.
+- [ ] Evaluate optional cursor confinement with emergency recovery.
+
+Acceptance: eligible ordinary windows remain within the region when policy is enabled; incompatible windows are ignored or reported without resize loops. No claim that every OS surface or fullscreen application is confined.
+
+### M4 — macOS adapter
+- [ ] Implement permission flow, monitor selection, coordinate conversion and native window fit/restore.
+- [ ] Port matte, controls and tested workspace features where supported.
+- [ ] Document platform-specific differences.
+
+### M5 — Optional experiments
+- [ ] Evaluate windowed/borderless gaming compatibility, HDR and overlay behavior.
+- [ ] Measure idle CPU/memory and investigate optimizations.
+- [ ] Research actual virtual display integration only if window management proves inadequate.
+
+## 10. Testing and quality gates
+
+- Unit tests: reference geometry, target equal to host, invalid inputs (zero, negative, NaN/infinity), different aspect ratios, oversize requests, odd-pixel rounding, negative origins, scaling and partition of overlay rectangles without gaps or overlaps.
+- State tests: repeated Apply/Restore, partial failures, closed/replaced windows, changed monitors and stale events.
+- Manual native tests: 100/125/150/200% Windows scaling, normal/maximized windows, minimum-size constraints, multiple monitors, protected/elevated targets, taskbar, restart/exit, fullscreen, sleep/wake. Later: macOS Retina/non-Retina, Accessibility denied/revoked, Spaces and Dock.
+- CI: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build` on Windows. Add macOS checks when the native adapter exists. Pure core tests may also run on Linux if target gating permits.
+- Native window behavior must be tested on a real host; CI compile/test success does not establish overlay behavior or fullscreen compatibility.
+- Performance targets (to measure, not established results): near-zero idle CPU, no continuous capture/render loop, responsive controls, and minimal dependencies. Choose memory/latency budgets after the prototype is measured.
+
+## 11. Risks and open decisions
+
+| Risk / question | Proposed handling |
+| --- | --- |
+| Incorrect monitor physical size | Manual override and ruler-based calibration |
+| DPI or Retina coordinate mismatch | Explicit coordinate conversions and native testing |
+| Some windows reject resize | Check applied geometry and report/skip |
+| OS maximize and fullscreen bypass | Best-effort handling; document unsupported cases |
+| Overlay obscures system controls | Non-activating matte, emergency shortcut, safe defaults |
+| Crash while cursor confined | Defer feature until a tested recovery path exists |
+| Black bars on OLED displays | Optionally mask; acknowledge prolonged uneven panel usage can cause differential wear |
+| Native scaling vs desired resolution | Preserve native pixel density; no resampling in baseline |
+| License and distribution | Personal project in a public repository; decide license before offering open-source distribution. |
+| macOS minimum version | Decide when adapter development begins |
+
+## 12. Definition of done for the first release
+
+A local Windows executable that lets the user select a display, enter physical and target sizes, preview and fit an ordinary window, restore it reliably, and optionally enable a removable black matte once M2 is complete. It builds from source using documented commands, passes CI and geometry tests, and has been manually verified on the intended Windows machine. No driver installation or online service required.
+
+## 13. Development conventions
+
+- Keep `project.md` updated when scope or architecture changes; use README for quick-start and usage.
+- Implement in small commits with tests for new pure logic.
+- Do not claim features are implemented until tested; record platform limitations explicitly.
+- Keep unsafe code isolated with safety comments and ownership/lifetime invariants.
+- Never add telemetry, network calls, admin privileges or display drivers without explicit design approval.
+- Prefer a working, reversible M1 before adding overlays, tray integration or workspace automation.
