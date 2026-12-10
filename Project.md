@@ -1,5 +1,7 @@
 # Inchception
 
+**Update Project.md with every change.** Read it before starting work. In the same commit, update the relevant section to record what changed and why, the checks run and their results, and any remaining work. This applies to code, tests, configuration, dependencies, documentation, and changes to requirements or design. Record an unrun check as pending.
+
 > A screen within a screen.
 
 A Rust-powered window management utility for people whose monitors are bigger than their ambitions
@@ -125,7 +127,7 @@ inchception/
 ├── Cargo.toml
 ├── Cargo.lock
 ├── README.md
-├── project.md
+├── Project.md
 ├── .gitignore
 ├── src/
 │   ├── main.rs
@@ -283,7 +285,7 @@ A local Windows executable that lets the user select a display, enter physical a
 
 ## 13. Development conventions
 
-- Keep `project.md` updated when scope or architecture changes; use README for quick-start and usage.
+- Keep `Project.md` updated when scope or architecture changes; use README for quick-start and usage.
 - Implement in small commits with tests for new pure logic.
 - Do not claim features are implemented until tested; record platform limitations explicitly.
 - Keep unsafe code isolated with safety comments and ownership/lifetime invariants.
