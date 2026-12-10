@@ -8,7 +8,7 @@ Inchception aims to simulate a smaller physical workspace within a larger displa
 
 ## Current status
 
-M1 Windows GUI prototype: select a normal resizable window, preview its target geometry, fit and restore its placement. The CLI remains available separately. The user reports successful local checks of the window dropdown, resizing, matte, emergency matte shortcut and original window restoration. The user also confirmed the revised virtual maximize works locally, but the transition was not very smooth. The user reports the event-driven refinement feels better. Multi-window Workspace Mode is awaiting local testing. Broader compatibility and calibration accuracy remain unverified. Windows is the first native target; macOS follows later. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
+M1 Windows GUI prototype: select a normal resizable window, preview its target geometry, fit and restore its placement. The CLI remains available separately. The user reports successful local checks of the window dropdown, resizing, matte, emergency matte shortcut and original window restoration. The user also confirmed the revised virtual maximize works locally, but the transition was not very smooth. The user reports the event-driven refinement feels better. Multi-window Workspace Mode is awaiting local testing. Broader compatibility and calibration accuracy remain unverified. Windows is the first native target; a separate experimental macOS AppKit prototype is now present and awaits local Mac testing. These are the only supported platforms; Linux is out of scope. See [project.md](project.md) for design and milestones.
 
 ## Build and run locally
 
@@ -172,3 +172,7 @@ The sizing dropdown offers physical inches, common exact pixel dimensions (HD th
 ## Application icon
 
 The selected matte-black icon uses four thin concentric square outlines (three white, one cyan), an unfilled black center, and approximately 82% symbol coverage. Small icon sizes use optically reinforced strokes, with three outlines at 16–20 px. The nested-screen icon is generated locally by `build.rs` at seven sizes from 16 to 256 px and embedded into both Windows MSVC executables. The app also loads icon resource 1 for its native window class. Artwork reference: `assets/inchception.svg`. No added dependencies, external resource compiler, or hosted build. To refresh the desktop shortcut icon, close the app and launcher, then run `git pull --ff-only` and `.\update.ps1 -NoLaunch` from the checkout in PowerShell 7; the launcher cannot replace itself while running. Windows may cache shortcut icons until Explorer refreshes them. Icon integration on non-MSVC Windows targets is not provided. Local compilation and visual verification pending.
+
+## macOS prototype (42-inch → 32-inch)
+
+Build locally with `bash macos/build.sh`, then `open target/macos/Inchception.app`. The native Swift/AppKit adapter uses the existing Rust geometry CLI and macOS Accessibility APIs, with a display picker, 42/32-inch defaults, optional matte, focused-window confinement and a persistent Restore control plus menu-bar fallback. It does not change display resolution or create a virtual monitor. See [macOS setup and acceptance tests](macos/README.md). Local compilation and hardware verification are pending.

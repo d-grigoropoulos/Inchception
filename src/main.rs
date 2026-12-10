@@ -14,7 +14,7 @@ fn main() -> std::process::ExitCode {
     }
     #[cfg(not(windows))]
     {
-        eprintln!("The native GUI is Windows-only for now. Use inchception-cli for geometry.");
+        eprintln!("Use bash macos/build.sh to build the native macOS app, or inchception-cli for geometry.");
         std::process::ExitCode::FAILURE
     }
 }

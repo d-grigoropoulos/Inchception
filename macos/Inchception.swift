@@ -1,0 +1,539 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+
+// Native macOS adapter. Rust geometry CLI is bundled alongside this executable.
+// AX coordinates are logical desktop points, with the primary screen's top
+// edge as origin. AppKit screen coordinates have an inverted vertical axis.
+
+func axValue(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+    return value
+}
+
+func axElement(_ value: CFTypeRef?) -> AXUIElement? {
+    guard let value = value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+    return value as! AXUIElement
+}
+
+func pointOrSize(_ element: AXUIElement, _ name: String, _ type: AXValueType) -> AXValue? {
+    guard let value = axValue(element, name), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+    let typed = value as! AXValue
+    return AXValueGetType(typed) == type ? typed : nil
+}
+
+func frameOf(_ element: AXUIElement) -> CGRect? {
+    guard let p = pointOrSize(element, kAXPositionAttribute, .cgPoint),
+          let s = pointOrSize(element, kAXSizeAttribute, .cgSize) else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(p, .cgPoint, &point), AXValueGetValue(s, .cgSize, &size),
+          point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite,
+          size.width > 0, size.height > 0 else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
+func boolAttr(_ element: AXUIElement, _ name: String) -> Bool {
+    (axValue(element, name) as? NSNumber)?.boolValue ?? false
+}
+
+func settable(_ element: AXUIElement, _ name: String) -> Bool {
+    var result = DarwinBoolean(false)
+    return AXUIElementIsAttributeSettable(element, name as CFString, &result) == .success && result.boolValue
+}
+
+func setFrame(_ element: AXUIElement, _ rect: CGRect) -> Bool {
+    guard let before = frameOf(element) else { return false }
+    var point = rect.origin
+    var size = rect.size
+    guard let p = AXValueCreate(.cgPoint, &point), let s = AXValueCreate(.cgSize, &size) else { return false }
+    // Move first, then resize and correct position once. Each AX request has
+    // a short messaging timeout; never retry continuously in a tight loop.
+    if abs(before.minX - rect.minX) > 1 || abs(before.minY - rect.minY) > 1 {
+        guard AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, p) == .success else { return false }
+    }
+    if abs(before.width - rect.width) > 1 || abs(before.height - rect.height) > 1 {
+        guard AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, s) == .success else { return false }
+    }
+    guard let after = frameOf(element) else { return false }
+    if abs(after.minX - rect.minX) > 1 || abs(after.minY - rect.minY) > 1 {
+        return AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, p) == .success
+    }
+    return true
+}
+
+func closeEnough(_ a: CGRect, _ b: CGRect) -> Bool {
+    abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 &&
+        abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
+}
+
+func clampFrame(_ rect: CGRect, to region: CGRect) -> CGRect {
+    let width = min(rect.width, region.width)
+    let height = min(rect.height, region.height)
+    return CGRect(x: max(region.minX, min(rect.minX, region.maxX - width)),
+                  y: max(region.minY, min(rect.minY, region.maxY - height)),
+                  width: width, height: height)
+}
+
+func axRect(_ rect: CGRect) -> CGRect {
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    return CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
+}
+
+func screenID(_ screen: NSScreen) -> CGDirectDisplayID? {
+    (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+}
+
+enum PrototypeError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self { case .message(let value): return value }
+    }
+}
+
+func regionFor(_ screen: NSScreen, physical: Double, target: Double) throws -> CGRect {
+    guard physical.isFinite, target.isFinite, physical >= 1, physical <= 300,
+          target >= 1, target < physical else {
+        throw PrototypeError.message("Enter a target smaller than the physical monitor (1–300 inches).")
+    }
+    let cli = Bundle.main.url(forAuxiliaryExecutable: "inchception-cli")
+        ?? Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/inchception-cli")
+    let process = Process()
+    process.executableURL = cli
+    process.arguments = [String(Int(screen.frame.width.rounded())), String(Int(screen.frame.height.rounded())),
+                         String(physical), String(target)]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0,
+          let output = String(data: data, encoding: .utf8) else {
+        throw PrototypeError.message("The bundled Rust geometry helper failed.")
+    }
+    // The Rust CLI prints "WIDTH x HEIGHT px at (X, Y)".
+    let pattern = #"^\s*(\d+) x (\d+) px at \((\d+), (\d+)\)\s*$"#
+    let regex = try NSRegularExpression(pattern: pattern)
+    let ns = output as NSString
+    guard let match = regex.firstMatch(in: output, range: NSRange(location: 0, length: ns.length)),
+          let width = Double(ns.substring(with: match.range(at: 1))),
+          let height = Double(ns.substring(with: match.range(at: 2))),
+          let x = Double(ns.substring(with: match.range(at: 3))),
+          let y = Double(ns.substring(with: match.range(at: 4))) else {
+        throw PrototypeError.message("Unexpected output from the Rust geometry helper.")
+    }
+    let region = CGRect(x: screen.frame.minX + x, y: screen.frame.maxY - y - height,
+                        width: width, height: height)
+    guard screen.visibleFrame.contains(region) else {
+        throw PrototypeError.message("Workspace overlaps the menu bar or Dock. Choose a smaller target or adjust Dock settings.")
+    }
+    return region
+}
+
+final class SavedWindow {
+    let app: NSRunningApplication
+    let element: AXUIElement
+    let original: CGRect
+    var attempts = 0
+    var lastAttempt = Date.distantPast
+    var blocked = false
+
+    init(app: NSRunningApplication, element: AXUIElement, original: CGRect) {
+        self.app = app
+        self.element = element
+        self.original = original
+    }
+
+    var valid: Bool {
+        guard !app.isTerminated else { return false }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(element, &pid) == .success && pid == app.processIdentifier
+    }
+}
+
+final class MattePanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var controls: NSWindow!
+    private let displays = NSPopUpButton()
+    private let physical = NSTextField(string: "42")
+    private let desired = NSTextField(string: "32")
+    private let matteOption = NSButton(checkboxWithTitle: "Black matte around workspace", target: nil, action: nil)
+    private let status = NSTextField(wrappingLabelWithString: "Choose the 42-inch display and allow Accessibility access.")
+    private let preview = NSTextField(wrappingLabelWithString: "42″ → 32″ · 76.19% of display width and height")
+    private let start = NSButton(title: "Enable workspace", target: nil, action: nil)
+    private let restore = NSButton(title: "Restore", target: nil, action: nil)
+    private let permission = NSButton(title: "Grant Accessibility access", target: nil, action: nil)
+    private let menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var screenIDs: [CGDirectDisplayID] = []
+    private var activeID: CGDirectDisplayID?
+    private var activeFrame = CGRect.zero
+    private var activeRegion = CGRect.zero
+    private var activeAXRegion = CGRect.zero
+    private var saved: [SavedWindow] = []
+    private var overlays: [MattePanel] = []
+    private var restorePanel: MattePanel?
+    private var timer: Timer?
+    private var spaceObserver: NSObjectProtocol?
+    private var displayObserver: NSObjectProtocol?
+    private var busy = false
+    private var running = false
+    private var lastStatus = ""
+    private let defaults = UserDefaults.standard
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        physical.stringValue = defaults.string(forKey: "physical") ?? "42"
+        desired.stringValue = defaults.string(forKey: "target") ?? "32"
+        matteOption.state = defaults.object(forKey: "matte") == nil || defaults.bool(forKey: "matte") ? .on : .off
+        controls = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 510, height: 370),
+                            styleMask: [.titled, .closable, .miniaturizable],
+                            backing: .buffered, defer: false)
+        controls.title = "Inchception — macOS prototype"
+        controls.isReleasedWhenClosed = false
+        controls.delegate = self
+        let header = NSTextField(labelWithString: "A screen within a screen")
+        header.font = .systemFont(ofSize: 20, weight: .semibold)
+        let subtitle = NSTextField(wrappingLabelWithString: "42-inch → 32-inch physical workspace. Focused application windows are confined after you release the mouse.")
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "Display"), displays],
+            [NSTextField(labelWithString: "Physical diagonal (in)"), physical],
+            [NSTextField(labelWithString: "Target diagonal (in)"), desired]
+        ])
+        grid.rowSpacing = 10
+        grid.columnSpacing = 12
+        displays.widthAnchor.constraint(greaterThanOrEqualToConstant: 255).isActive = true
+        physical.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
+        for button in [start, restore, permission] { button.bezelStyle = .rounded; button.target = self }
+        start.action = #selector(enable)
+        restore.action = #selector(restoreAll)
+        permission.action = #selector(grantAccess)
+        let buttons = NSStackView(views: [start, restore])
+        buttons.orientation = .horizontal
+        let stack = NSStackView(views: [header, subtitle, grid, matteOption, preview, permission, buttons, status])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView()
+        controls.contentView = content
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
+            subtitle.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            preview.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            status.widthAnchor.constraint(equalTo: stack.widthAnchor)
+        ])
+        controls.setContentSize(NSSize(width: 510, height: 430))
+        controls.center()
+        refreshDisplays()
+        displays.target = self
+        displays.action = #selector(updatePreview)
+        physical.target = self
+        physical.action = #selector(updatePreview)
+        desired.target = self
+        desired.action = #selector(updatePreview)
+        updatePreview()
+        controls.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        menuItem.button?.title = "▣"
+        let menu = NSMenu()
+        for (label, action) in [("Show Inchception", #selector(showControls)),
+                                ("Restore workspace", #selector(restoreAll)),
+                                ("Quit Inchception", #selector(quit))] {
+            let item = NSMenuItem(title: label, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        menuItem.menu = menu
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        let quitItem = NSMenuItem(title: "Quit Inchception", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(quitItem)
+        appItem.submenu = appMenu
+        NSApp.mainMenu = mainMenu
+
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.running else { return }
+            self.stop(reason: "Space changed; workspace released for safety.", reveal: false)
+        }
+        displayObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            if self.running { self.stop(reason: "Display configuration changed.", reveal: true) }
+            self.refreshDisplays()
+            self.updatePreview()
+        }
+        updateControls()
+    }
+
+    private func refreshDisplays() {
+        let old = chosenScreen().flatMap(screenID) ?? defaults.object(forKey: "display") as? UInt32
+        displays.removeAllItems()
+        screenIDs.removeAll()
+        for screen in NSScreen.screens {
+            guard let id = screenID(screen) else { continue }
+            screenIDs.append(id)
+            let label = "\(screen.localizedName) · \(Int(screen.frame.width)) × \(Int(screen.frame.height)) pt"
+            displays.addItem(withTitle: label)
+        }
+        if let old = old, let index = screenIDs.firstIndex(of: old) {
+            displays.selectItem(at: index)
+        } else if let index = NSScreen.screens.firstIndex(where: { $0.frame.width >= 1920 && $0.localizedName != "Built-in Retina Display" }) {
+            if let id = screenID(NSScreen.screens[index]), let row = screenIDs.firstIndex(of: id) { displays.selectItem(at: row) }
+        }
+    }
+
+    private func chosenScreen() -> NSScreen? {
+        let i = displays.indexOfSelectedItem
+        guard i >= 0, i < screenIDs.count else { return nil }
+        return NSScreen.screens.first { screenID($0) == screenIDs[i] }
+    }
+
+    private func report(_ value: String) {
+        if lastStatus != value { lastStatus = value; status.stringValue = value }
+    }
+
+    private func updateControls() {
+        let locked = running || !saved.isEmpty
+        start.isEnabled = !locked
+        restore.isEnabled = locked
+        displays.isEnabled = !locked
+        physical.isEnabled = !locked
+        desired.isEnabled = !locked
+        matteOption.isEnabled = !locked
+    }
+
+    @objc func updatePreview() {
+        guard !running, let screen = chosenScreen(),
+              let host = Double(physical.stringValue), let target = Double(desired.stringValue),
+              host.isFinite, target.isFinite, host > 0, target > 0, target < host else {
+            preview.stringValue = "Enter a valid physical and target size."
+            return
+        }
+        let ratio = target / host
+        let w = Int((screen.frame.width * ratio).rounded())
+        let h = Int((screen.frame.height * ratio).rounded())
+        preview.stringValue = "\(w) × \(h) logical points · \(String(format: "%.2f", ratio * 100))% of display"
+    }
+
+    @objc func grantAccess() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        if AXIsProcessTrustedWithOptions(options) {
+            report("Accessibility access is available.")
+        } else {
+            report("Enable Inchception in System Settings → Privacy & Security → Accessibility, then try again.")
+        }
+    }
+
+    @objc func showControls() {
+        controls.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc func quit() { NSApp.terminate(nil) }
+
+    @objc func enable() {
+        guard !running, saved.isEmpty else { return }
+        guard AXIsProcessTrusted() else { grantAccess(); return }
+        guard let screen = chosenScreen(), let id = screenID(screen),
+              let host = Double(physical.stringValue), let target = Double(desired.stringValue) else {
+            report("Select a display and enter valid dimensions."); return
+        }
+        do {
+            let region = try regionFor(screen, physical: host, target: target)
+            activeID = id
+            activeFrame = screen.frame
+            activeRegion = region
+            activeAXRegion = axRect(region)
+            running = true
+            defaults.set(physical.stringValue, forKey: "physical")
+            defaults.set(desired.stringValue, forKey: "target")
+            defaults.set(id, forKey: "display")
+            defaults.set(matteOption.state == .on, forKey: "matte")
+            if matteOption.state == .on { createMatte(screen.frame, region) }
+            createRestore(screen.frame, region)
+            timer = Timer.scheduledTimer(withTimeInterval: 0.30, repeats: true) { [weak self] _ in self?.tick() }
+            updateControls()
+            controls.orderOut(nil)
+            report("Workspace active. Click Restore or use the menu bar.")
+        } catch { report(error.localizedDescription) }
+    }
+
+    private func panel(_ frame: CGRect, clickThrough: Bool) -> MattePanel {
+        let panel = MattePanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                               backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.stationary, .ignoresCycle]
+        panel.backgroundColor = NSColor(red: 8/255, green: 9/255, blue: 11/255, alpha: 1)
+        panel.isOpaque = true
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = clickThrough
+        return panel
+    }
+
+    private func createMatte(_ host: CGRect, _ region: CGRect) {
+        let strips = [
+            CGRect(x: host.minX, y: region.maxY, width: host.width, height: host.maxY - region.maxY),
+            CGRect(x: host.minX, y: host.minY, width: host.width, height: region.minY - host.minY),
+            CGRect(x: host.minX, y: region.minY, width: region.minX - host.minX, height: region.height),
+            CGRect(x: region.maxX, y: region.minY, width: host.maxX - region.maxX, height: region.height)
+        ]
+        for frame in strips where frame.width > 0 && frame.height > 0 {
+            let overlay = panel(frame, clickThrough: true)
+            overlay.orderFrontRegardless()
+            overlays.append(overlay)
+        }
+    }
+
+    private func createRestore(_ host: CGRect, _ region: CGRect) {
+        let w: CGFloat = 88
+        let h: CGFloat = 30
+        let margin: CGFloat = 8
+        // Avoid the system menu bar: prefer the lower matte margin.
+        let visible = chosenScreen()?.visibleFrame ?? host
+        let x = max(visible.minX, visible.maxX - w - margin)
+        let y = min(visible.maxY - h, visible.minY + margin)
+        let frame = CGRect(x: x, y: y, width: w, height: h)
+        let popup = panel(frame, clickThrough: false)
+        popup.level = .statusBar
+        let button = NSButton(title: "Restore", target: self, action: #selector(restoreAll))
+        button.bezelStyle = .rounded
+        button.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        popup.contentView = NSView(frame: CGRect(x: 0, y: 0, width: w, height: h))
+        popup.contentView?.addSubview(button)
+        popup.orderFrontRegardless()
+        restorePanel = popup
+    }
+
+    private func tick() {
+        guard running, !busy else { return }
+        busy = true
+        defer { busy = false }
+        guard AXIsProcessTrusted(), let id = activeID,
+              let screen = NSScreen.screens.first(where: { screenID($0) == id }),
+              screen.frame == activeFrame, screen.visibleFrame.contains(activeRegion),
+              axRect(activeRegion) == activeAXRegion else {
+            stop(reason: "Permission or display geometry changed.", reveal: true); return
+        }
+        if let panel = restorePanel, !panel.isVisible { panel.orderFrontRegardless() }
+        // Avoid interfering with dragging, resizing, or clicks.
+        guard NSEvent.pressedMouseButtons == 0 else { return }
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              app.activationPolicy == .regular, !app.isTerminated else { return }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.15)
+        guard let element = axElement(axValue(root, kAXFocusedWindowAttribute)) else { return }
+        AXUIElementSetMessagingTimeout(element, 0.15)
+        guard (axValue(element, kAXRoleAttribute) as? String) == kAXWindowRole,
+              (axValue(element, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
+              !boolAttr(element, kAXMinimizedAttribute),
+              !boolAttr(element, "AXFullScreen"),
+              settable(element, kAXPositionAttribute), settable(element, kAXSizeAttribute),
+              let current = frameOf(element) else { return }
+        // Restrict changes to the chosen display, based on the window center.
+        let center = CGPoint(x: current.midX, y: current.midY)
+        guard axRect(screen.frame).contains(center) else { return }
+        saved.removeAll { $0.app.isTerminated }
+        let next = clampFrame(current, to: activeAXRegion)
+        if closeEnough(current, next) {
+            if let entry = saved.first(where: { CFEqual($0.element, element) && $0.app.processIdentifier == app.processIdentifier }) {
+                entry.attempts = 0
+                entry.blocked = false
+            }
+            return
+        }
+        let entry: SavedWindow
+        if let existing = saved.first(where: { $0.app.processIdentifier == app.processIdentifier && CFEqual($0.element, element) }) {
+            entry = existing
+        } else {
+            guard saved.count < 64 else { report("64-window safety limit reached."); return }
+            entry = SavedWindow(app: app, element: element, original: current)
+            saved.append(entry)
+        }
+        guard entry.valid, !entry.blocked, Date().timeIntervalSince(entry.lastAttempt) >= 0.7 else { return }
+        entry.lastAttempt = Date()
+        entry.attempts += 1
+        let success = setFrame(element, next)
+        if entry.attempts >= 3 { entry.blocked = true }
+        report(success ? "Workspace active · \(saved.count) tracked window(s)."
+                       : "Window resisted resizing; retries are bounded. Restore remains available.")
+    }
+
+    @objc func restoreAll() { stop(reason: "Workspace off.", reveal: true) }
+
+    private func stop(reason: String, reveal: Bool) {
+        running = false
+        timer?.invalidate()
+        timer = nil
+        restorePanel?.close()
+        restorePanel = nil
+        for overlay in overlays { overlay.close() }
+        overlays.removeAll()
+        activeID = nil
+        var failed: [SavedWindow] = []
+        for entry in saved {
+            if entry.app.isTerminated { continue }
+            guard entry.valid else { continue }
+            // Invalid/closed windows are skipped. A live but unresponsive window
+            // remains available for a manual restore retry.
+            guard let frame = frameOf(entry.element) else {
+                if axValue(entry.element, kAXRoleAttribute) != nil { failed.append(entry) }
+                else if !AXIsProcessTrusted() { failed.append(entry) }
+                continue
+            }
+            if closeEnough(frame, entry.original) { continue }
+            if !setFrame(entry.element, entry.original) ||
+                !(frameOf(entry.element).map { closeEnough($0, entry.original) } ?? false) {
+                failed.append(entry)
+            }
+        }
+        saved = failed
+        updateControls()
+        if failed.isEmpty { report(reason) }
+        else { report("\(reason) \(failed.count) window(s) still need restoration. Click Restore to retry.") }
+        if reveal { showControls() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        stop(reason: "Workspace off.", reveal: false)
+        if !saved.isEmpty { showControls(); return false }
+        sender.orderOut(nil)
+        return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        stop(reason: "Workspace off.", reveal: false)
+        if saved.isEmpty { return .terminateNow }
+        showControls()
+        let alert = NSAlert()
+        alert.messageText = "Some windows could not be restored."
+        alert.informativeText = "Retry Restore, or quit and leave those windows in their current positions."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit anyway")
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+}
+
+let app = NSApplication.shared
+let controller = Controller()
+app.delegate = controller
+app.run()

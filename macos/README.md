@@ -1,0 +1,40 @@
+# macOS prototype — 42-inch to 32-inch
+
+## Scope
+
+A locally built native AppKit application using the existing Rust geometry CLI. Default physical diagonal 42 inches, target 32 inches. Assumes the same aspect ratio and a uniform active panel. On a 3840 × 2160 panel this corresponds to approximately 2926 × 1646 physical pixels, centered at (457, 257). With a 1920 × 1080 logical-point desktop, the equivalent region is 1463 × 823 points. macOS scaling is not changed.
+
+## Local build
+
+Requirements: macOS 12 or later, Git, Rust stable (1.85+), and Xcode Command Line Tools.
+
+```sh
+xcode-select --install  # only if not installed
+mkdir -p ~/Development
+cd ~/Development
+git clone https://github.com/d-grigoropoulos/Inchception.git
+cd Inchception
+bash macos/build.sh
+open target/macos/Inchception.app
+```
+
+For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the app before rebuilding. The local script bundles the Rust helper and selected icon and ad-hoc signs the app; Accessibility permission may need to be granted again after rebuilding.
+
+## First use
+
+1. Select the external 42-inch display. Check the physical diagonal (some nominal 42-inch panels are 41.5 inches).
+2. Keep 42 / 32 as defaults or enter your measured diagonal.
+3. Click Grant Accessibility access. In System Settings → Privacy & Security → Accessibility, enable the locally built Inchception.app. Relaunch if needed.
+4. Enable workspace. Matte is on by default and optional. Focus an ordinary app window (Finder, TextEdit, Safari). The prototype confines the focused resizable window after mouse release, preserving size where possible and shrinking only when necessary.
+5. The floating Restore button or menu bar ▣ → Restore workspace disables confinement, removes matte and attempts restoration of tracked windows. The menu bar also offers Show Inchception and Quit.
+
+## Safety and limitations
+
+- No virtual display, driver, resolution change, input interception, cursor confinement or screen recording permission.
+- This is a focused-window prototype, not full desktop confinement. Other windows may remain outside until focused. Native full-screen Spaces are excluded; Space or display changes stop the session. Menu bar/Dock remain macOS-managed, with a work-area check before enabling. Matte strips are click-through and cover only the chosen screen.
+- Accessibility APIs may be denied, slow, or unsupported by individual apps. Requests are bounded, and restoration is best-effort. Up to 64 modified windows are tracked in memory. Quit normally; a crash or force quit can lose saved placements. Restore retries are available for known failures.
+- No claims of working macOS behavior until compiled and tested on the actual Mac. This source is uncompiled here per local-only build policy.
+
+## Manual acceptance
+
+On the target Mac: verify display selection, 42/32 preview, measure the physical region (32-inch diagonal), move/resize Finder and TextEdit outside the area, focus each, test new windows, test the floating Restore button, confirm original positions, try changing Spaces and disconnecting the external display. Check that the other monitor is unaffected. Test with matte off first. Native fullscreen is not managed.

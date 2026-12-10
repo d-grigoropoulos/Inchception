@@ -1,0 +1,35 @@
+import AppKit
+
+let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+for base in [16, 32, 128, 256, 512] {
+    for multiplier in [1, 2] {
+        let pixels = base * multiplier
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { fatalError("Icon context unavailable") }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let scale = CGFloat(pixels) / 64
+        let transform = AffineTransform(scaleByX: scale, byY: scale)
+        (transform as NSAffineTransform).concat()
+        NSColor.clear.setFill()
+        NSBezierPath(rect: CGRect(x: 0, y: 0, width: 64, height: 64)).fill()
+        NSColor(red: 8/255, green: 9/255, blue: 11/255, alpha: 1).setFill()
+        NSBezierPath(roundedRect: CGRect(x: 0.5, y: 0.5, width: 63, height: 63), xRadius: 9.6, yRadius: 9.6).fill()
+        let scales: [CGFloat] = pixels <= 20 ? [1, 0.7, 0.4] : [1, 0.8, 0.6, 0.4]
+        let width: CGFloat = pixels <= 20 ? 3.2 : pixels <= 32 ? 2 : pixels <= 64 ? 1.3 : 0.8
+        for (index, factor) in scales.enumerated() {
+            let half = 26.24 * factor
+            let path = NSBezierPath(roundedRect: CGRect(x: 32-half, y: 32-half, width: 2*half, height: 2*half), xRadius: 0.43, yRadius: 0.43)
+            path.lineWidth = width
+            (index == scales.count-1 ? NSColor(red: 0, green: 220/255, blue: 233/255, alpha: 1) : NSColor(white: 238/255, alpha: 1)).setStroke()
+            path.stroke()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let suffix = multiplier == 2 ? "@2x" : ""
+        let url = directory.appendingPathComponent("icon_\(base)x\(base)\(suffix).png")
+        guard let data = bitmap.representation(using: .png, properties: [:]) else { fatalError("Icon encoding failed") }
+        try data.write(to: url)
+    }
+}
