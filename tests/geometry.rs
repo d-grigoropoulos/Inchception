@@ -96,7 +96,6 @@ fn odd_remainder_goes_to_bottom_right() {
     );
 }
 
-
 #[test]
 fn ruler_calibration_recovers_known_diagonal() {
     use inchception::geometry::calibrated_diagonal;

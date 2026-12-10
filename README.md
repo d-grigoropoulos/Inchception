@@ -63,7 +63,7 @@ Run the geometry CLI directly:
 3. Click **Select window (3 sec)**, then click the target window within three seconds. Return to Inchception and check the preview.
 4. Click **Fit window**. Click **Restore** to undo; closing Inchception attempts restoration. Choose a smaller size if the centered region overlaps the taskbar.
 
-The preview uses the target window's monitor and native desktop pixels. M1 sizes the outer Win32 rectangle, so invisible resize borders can make the visible frame slightly smaller. This version does not force fullscreen or maximized windows, hide unused pixels, change resolution, or manage multiple windows.
+The preview uses the target window's monitor and native desktop pixels. M1 compensates for invisible Win32 borders using the visible DWM frame. This version does not force fullscreen or maximized windows, hide unused pixels, change resolution, or manage multiple windows.
 
 The Windows GUI uses windows-sys (the first build may download crates); no administrator privileges or GitHub Actions are needed for normal local use. The dimensions assume uniform pixel density and native aspect ratio.
 

@@ -67,7 +67,6 @@ pub fn centered_region(host: Rect, physical: f64, target: f64) -> Result<Rect, G
     })
 }
 
-
 /// Convert a measured horizontal pixel span into the host diagonal in inches.
 /// Assumes square physical pixels and uniform scaling across the active panel.
 pub fn calibrated_diagonal(host: Rect, pixels: u32, measured_cm: f64) -> Option<f64> {
@@ -80,8 +79,7 @@ pub fn calibrated_diagonal(host: Rect, pixels: u32, measured_cm: f64) -> Option<
     {
         return None;
     }
-    let diagonal = f64::from(host.width).hypot(f64::from(host.height))
-        * measured_cm
+    let diagonal = f64::from(host.width).hypot(f64::from(host.height)) * measured_cm
         / (f64::from(pixels) * 2.54);
     (1.0..=300.0).contains(&diagonal).then_some(diagonal)
 }

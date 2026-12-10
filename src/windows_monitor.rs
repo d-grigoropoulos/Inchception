@@ -53,7 +53,10 @@ impl Display {
                 // DISPLAY_DEVICE_ACTIVE = 1 for monitor devices.
                 if device.StateFlags & 1 != 0 {
                     active += 1;
-                    let end = device.DeviceID.iter().position(|&v| v == 0)
+                    let end = device
+                        .DeviceID
+                        .iter()
+                        .position(|&v| v == 0)
                         .unwrap_or(device.DeviceID.len());
                     let value = String::from_utf16_lossy(&device.DeviceID[..end]);
                     if !value.is_empty() {
@@ -119,7 +122,9 @@ impl Display {
     }
 
     pub fn save(&self, inches: f64) -> Result<(), String> {
-        let path = self.calibration_path().ok_or("Display identity is ambiguous or unavailable")?;
+        let path = self
+            .calibration_path()
+            .ok_or("Display identity is ambiguous or unavailable")?;
         let key = self.key().ok_or("Display identity unavailable")?;
         if !(1.0..=300.0).contains(&inches) {
             return Err("Invalid calibration".into());
@@ -127,8 +132,7 @@ impl Display {
         let directory = path.parent().ok_or("Invalid calibration directory")?;
         std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
         let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-        std::fs::write(&temporary, format!("{key}\n{inches:.9}\n"))
-            .map_err(|e| e.to_string())?;
+        std::fs::write(&temporary, format!("{key}\n{inches:.9}\n")).map_err(|e| e.to_string())?;
         if let Err(error) = std::fs::rename(&temporary, &path) {
             let _ = std::fs::remove_file(temporary);
             return Err(error.to_string());
