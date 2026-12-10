@@ -66,6 +66,11 @@ try {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw "Expected executable not found: $exe"
     }
+    $fullHead = git rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not record the successful build commit.'
+    }
+    Set-Content -LiteralPath (Join-Path $targetDir 'inchception-built-commit') -Value $fullHead -NoNewline
     Write-Host "Build successful: $exe" -ForegroundColor Green
 
     if ($NoLaunch) {

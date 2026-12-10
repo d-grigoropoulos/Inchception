@@ -111,3 +111,20 @@ cd C:\Development\Inchception
 The script uses its own directory as the checkout root, refuses a dirty working tree or a branch other than main, checks that Inchception is closed, pulls using fast-forward only, builds locked release binaries locally, and launches the GUI only after a successful build. It never resets Git or forcibly terminates the application. Use `.\update.ps1 -NoLaunch` to update and build without opening the GUI. If script execution is blocked, review the script and use `pwsh -NoProfile -ExecutionPolicy Bypass -File .\update.ps1` for that invocation only. No permanent execution-policy change is needed.
 
 This is a development convenience script, not an automatic updater or installer. macOS continues to use the documented manual Cargo build commands.
+
+## Windows graphical update launcher
+
+For day-to-day use, launch `target\release\inchception-launcher.exe` instead of the main executable. The launcher checks GitHub on startup, asks before applying source updates, fast-forwards a clean main branch, builds locally, and starts Inchception only after a successful update build. When up to date, it starts the existing recorded build without recompiling. A failed network check offers to open the existing build offline; declining an available update also opens the existing build if present.
+
+First-time setup (PowerShell 7, with Inchception and its launcher closed):
+
+```powershell
+cd C:\Development\Inchception
+git pull --ff-only
+.\update.ps1 -NoLaunch
+.\target\release\inchception-launcher.exe
+```
+
+If script execution is blocked, review it and use `pwsh -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -NoLaunch` for that invocation. Create a desktop shortcut pointing to `C:\Development\Inchception\target\release\inchception-launcher.exe`; keep the executable inside the checkout.
+
+The launcher is a local development helper, not a background service, installer, or release downloader. It checks GitHub only when opened and uses existing Git/Cargo tools. A small build-commit marker in the ignored target directory records a successful build. It never force-resets the checkout or kills the GUI. A separate console displays Cargo build progress. If launcher code itself changes, close both applications and run `.\update.ps1 -NoLaunch` to rebuild the launcher, which cannot replace its own running executable. Native macOS updater support is not implemented.
