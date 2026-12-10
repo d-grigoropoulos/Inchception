@@ -46,3 +46,5 @@ The Mac settings panel follows the common Workspace / Applications layout. Its l
 ## Next phase: macOS UI evaluation
 
 The Mac panel now has a native icon-based running-application list with status and preserved selection, visible Accessibility permission status, workspace state, physical/desired size controls, System/Light/Dark appearance and a clearer preview distinguishing logical points from estimated display-mode pixels. Selection in the application list is informational only, not a fit command. Start with matte off; enable it after basic workspace and Restore behavior are checked. UI appearance and local compilation have not yet been verified. Multi-monitor enhancements are deferred. The reported pixel dimensions reflect the active Core Graphics display mode, which can differ from the physical panel's native resolution under scaling.
+
+The macOS icon generator includes an 8% transparent optical margin around the approved artwork. Quit and rebuild locally to refresh the bundle icon. If the Dock retains the old icon, quit and relaunch or remove and re-add the Dock item.

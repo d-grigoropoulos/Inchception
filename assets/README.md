@@ -40,3 +40,7 @@ At small sizes, reinforce the outline thickness to retain contrast: 3.2 units at
 - Keep the SVG master and both local generators visually consistent. The supplied raster artwork is supplementary; neither platform needs it as a build dependency.
 
 Build and test on the target machine only. No hosted compilation, binary release, or GitHub Actions workflow. On Windows, quit both executables before using the manual updater if the launcher icon needs replacing. macOS icon integration has not yet been verified on hardware.
+
+### macOS optical padding
+
+The Mac iconset centers the complete approved artwork within 84% of its canvas, leaving 8% transparent margin on each side before the existing tile inset. The original outline ratios, corner radii and gradient are unchanged. The SVG/PNG masters and Windows ICO remain unchanged. Dock appearance requires local verification.

@@ -10,11 +10,15 @@ for base in [16, 32, 128, 256, 512] {
               let context = NSGraphicsContext(bitmapImageRep: bitmap) else { fatalError("Icon context unavailable") }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
-        let scale = CGFloat(pixels) / 64
-        let transform = AffineTransform(scaleByX: scale, byY: scale)
-        (transform as NSAffineTransform).concat()
-        NSColor.clear.setFill()
-        NSBezierPath(rect: CGRect(x: 0, y: 0, width: 64, height: 64)).fill()
+        // Clear all pixels, including the transparent optical margin.
+        let canvas = CGFloat(pixels)
+        context.cgContext.clear(CGRect(x: 0, y: 0, width: canvas, height: canvas))
+        // Scale the approved artwork as a unit for macOS Dock presentation.
+        let artworkFraction: CGFloat = 0.84
+        let scale = canvas * artworkFraction / 64
+        let inset = (canvas - 64 * scale) / 2
+        context.cgContext.translateBy(x: inset, y: inset)
+        context.cgContext.scaleBy(x: scale, y: scale)
         // AppKit has a bottom-left origin. Match the SVG's top-left to
         // bottom-right gradient and clip it to the unchanged rounded tile.
         NSGraphicsContext.saveGraphicsState()
