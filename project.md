@@ -127,7 +127,6 @@ inchception/
 ├── README.md
 ├── project.md
 ├── .gitignore
-├── .github/workflows/ci.yml
 ├── src/
 │   ├── main.rs
 │   ├── app.rs
@@ -218,7 +217,7 @@ Store settings in the OS-standard per-user configuration directory. Validate val
 ### M0 — Repository and design
 - [ ] Create GitHub repository, Rust .gitignore and README.
 - [ ] Commit this project specification.
-- [ ] Initialize stable Rust binary project and CI.
+- [ ] Initialize stable Rust binary project and local checks.
 
 ### M1 — Window fit (first usable prototype)
 - [ ] Implement pure geometry and unit tests.
@@ -259,8 +258,8 @@ Acceptance: eligible ordinary windows remain within the region when policy is en
 - Unit tests: reference geometry, target equal to host, invalid inputs (zero, negative, NaN/infinity), different aspect ratios, oversize requests, odd-pixel rounding, negative origins, scaling and partition of overlay rectangles without gaps or overlaps.
 - State tests: repeated Apply/Restore, partial failures, closed/replaced windows, changed monitors and stale events.
 - Manual native tests: 100/125/150/200% Windows scaling, normal/maximized windows, minimum-size constraints, multiple monitors, protected/elevated targets, taskbar, restart/exit, fullscreen, sleep/wake. Later: macOS Retina/non-Retina, Accessibility denied/revoked, Spaces and Dock.
-- CI: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build` on Windows and macOS only. Native macOS integration is a later milestone.
-- Native window behavior must be tested on a real host; CI compile/test success does not establish overlay behavior or fullscreen compatibility.
+- Local verification only: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `cargo build --release --locked` on Windows and macOS. No GitHub Actions or hosted builds. Native macOS integration is a later milestone.
+- Native window behavior must be tested on a real host; compile/test success does not establish overlay behavior or fullscreen compatibility.
 - Performance targets (to measure, not established results): near-zero idle CPU, no continuous capture/render loop, responsive controls, and minimal dependencies. Choose memory/latency budgets after the prototype is measured.
 
 ## 11. Risks and open decisions
@@ -280,7 +279,7 @@ Acceptance: eligible ordinary windows remain within the region when policy is en
 
 ## 12. Definition of done for the first release
 
-A local Windows executable that lets the user select a display, enter physical and target sizes, preview and fit an ordinary window, restore it reliably, and optionally enable a removable black matte once M2 is complete. It builds from source using documented commands, passes CI and geometry tests, and has been manually verified on the intended Windows machine. No driver installation or online service required.
+A local Windows executable that lets the user select a display, enter physical and target sizes, preview and fit an ordinary window, restore it reliably, and optionally enable a removable black matte once M2 is complete. It builds from source using documented commands, passes local build and geometry tests, and has been manually verified on the intended Windows machine. No driver installation or online service required.
 
 ## 13. Development conventions
 
@@ -293,11 +292,11 @@ A local Windows executable that lets the user select a display, enter physical a
 
 ## 14. Local development and builds
 
-Local builds are a first-class requirement. GitHub Actions is an optional additional verification layer, not a prerequisite for compiling, testing or running Inchception.
+All builds and verification are local-only. GitHub is used for source control and documentation, not compilation, hosted testing or distribution of binaries.
 
 - Install stable Rust using [rustup](https://rustup.rs/). The initial crate uses Rust 2024 edition (minimum Rust 1.85).
 - On Windows, install the Visual Studio Build Tools with Desktop development with C++ (MSVC and Windows SDK). On macOS, install the Xcode command line tools with `xcode-select --install`.
-- Build locally on Windows or macOS. Linux is not a supported target or CI platform. The standard Windows checkout location is `C:\Development\Inchception`; on macOS, use `~/Development/Inchception`.
+- Build locally on Windows or macOS. Linux is not a supported target. The standard Windows checkout location is `C:\Development\Inchception`; on macOS, use `~/Development/Inchception`.
 - Keep Cargo.lock committed; use `--locked` for repeatable builds. The Windows prototype uses windows-sys and windows-link; an initial build may require a crate download. Do not require a network service at runtime.
 - No administrator rights, custom drivers, installer or GitHub Actions are needed to run the initial executable.
 
@@ -349,7 +348,7 @@ Use native Win32 controls through windows-sys for the first GUI rather than intr
 
 ## 17. Local Windows update workflow
 
-The Windows checkout at `C:\Development\Inchception` includes `update.ps1`, a manually invoked PowerShell 7 development helper. Close the GUI normally before updating. The helper uses a clean main branch, fast-forward-only Git pull, a locked local release build of both binaries and launches only on build success. It must not reset or discard local changes, kill the running application, elevate privileges, change system execution policy or run in the background. Provide a NoLaunch switch. The build remains local; CI is supplementary. macOS uses the manual build workflow until a native helper is needed. See README for first-time bootstrap and usage.
+The Windows checkout at `C:\Development\Inchception` includes `update.ps1`, a manually invoked PowerShell 7 development helper. Close the GUI normally before updating. The helper uses a clean main branch, fast-forward-only Git pull, a locked local release build of both binaries and launches only on build success. It must not reset or discard local changes, kill the running application, elevate privileges, change system execution policy or run in the background. Provide a NoLaunch switch. The build and verification remain exclusively local. macOS uses the manual build workflow until a native helper is needed. See README for first-time bootstrap and usage.
 
 ## 18. Startup update check (Windows development launcher)
 
@@ -362,3 +361,7 @@ Use four non-overlapping native Win32 layered black popup strips around the exis
 ## 20. Direct target selection
 
 Replace the three-second foreground capture with an explicit dropdown of visible, titled, non-cloaked normal resizable top-level windows, populated at startup and on Refresh. Show titles and process IDs for disambiguation; revalidate process/thread identity, title and eligibility before attaching a target marker. The selected window remains explicit and no focus switch or timed interaction is needed. Restore the existing fitted window before changing targets. Maximized/minimized or elevated windows are not supported by this prototype; restore down before selection. No automatic enumeration loop is needed.
+
+## 21. Local-only builds and verification
+
+User decision: no hosted build or CI runs. Remove the GitHub Actions workflow. Keep source, tests, Cargo.lock and documentation in GitHub; compile and verify on the user's Windows or macOS machine. The Windows launcher and update.ps1 continue to pull source and compile locally. Report unverified changes explicitly; do not claim that a commit has been compiled or tested until local evidence is available.

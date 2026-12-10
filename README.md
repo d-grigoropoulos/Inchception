@@ -12,6 +12,8 @@ M1 Windows GUI prototype: select a normal resizable window, preview its target g
 
 ## Build and run locally
 
+All compilation, formatting checks, linting and tests run on local Windows or macOS machines only. GitHub stores source and documentation; no GitHub Actions build workflow is used.
+
 Install [Rust](https://rustup.rs/) (stable, 1.85 or newer). On Windows, install Visual Studio Build Tools with the Desktop development with C++ workload; on macOS, install Xcode command line tools using `xcode-select --install`.
 
 Windows (PowerShell):
