@@ -463,3 +463,7 @@ User requested continued development with remaining manual tests deferred to the
 ## 45. macOS UI priority
 
 User explicitly deferred multi-monitor work, requested UI focus, and designated macOS for the next testing phase. Refine the AppKit panel with native icon-based table rows, application states, preserved selection, visible Accessibility status, state-aware workspace/restore and settings controls, larger panel and clearer logical-point versus display-mode pixel readout. Preserve existing focused-window semantics and user preference persistence; new installations default matte off. Do not claim manual fitting or Windows feature parity on Mac. Local-only compilation and testing remain pending. Windows application sources unchanged.
+
+## 46. First local macOS build feedback
+
+User's MacBook Air successfully compiled the Rust release helper and main Swift application (one AXUIElement cast warning). The icon generator failed because NSBitmapImageRep requires isPlanar. Specify false for the interleaved RGBA bitmap and parenthesize the type-ID-guarded AXUIElement cast. Bundle generation did not finish in the reported build. Retry locally; no hosted builds or verified successful bundle yet.

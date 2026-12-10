@@ -14,7 +14,7 @@ func axValue(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 
 func axElement(_ value: CFTypeRef?) -> AXUIElement? {
     guard let value = value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-    return value as! AXUIElement
+    return (value as! AXUIElement)
 }
 
 func pointOrSize(_ element: AXUIElement, _ name: String, _ type: AXValueType) -> AXValue? {

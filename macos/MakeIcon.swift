@@ -5,7 +5,7 @@ for base in [16, 32, 128, 256, 512] {
     for multiplier in [1, 2] {
         let pixels = base * multiplier
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
-                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
               let context = NSGraphicsContext(bitmapImageRep: bitmap) else { fatalError("Icon context unavailable") }
         NSGraphicsContext.saveGraphicsState()
