@@ -23,8 +23,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    COLOR_WINDOW, DEFAULT_GUI_FONT, GetMonitorInfoW, GetStockObject, GetSysColorBrush, HMONITOR,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontW, DEFAULT_GUI_FONT, DeleteObject, GetMonitorInfoW,
+    GetStockObject, GetSysColor, GetSysColorBrush, HDC, HFONT, HMONITOR, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromWindow, SetBkColor, SetTextColor,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
@@ -1206,7 +1207,12 @@ impl App {
             self.choices.clear();
             for choice in choices {
                 let state = if choice.resizable { choice.state } else { "Not resizable" };
-                let label = wide(&format!("[{state}] {} (PID {})", choice.title, choice.process));
+                // Keep identity (including PID/TID) internally, not in the visible title.
+                let label = if state == "Open" {
+                    wide(&choice.title)
+                } else {
+                    wide(&format!("{}  —  {state}", choice.title))
+                };
                 let index = unsafe { SendMessageW(self.window_list, LB_ADDSTRING, 0, label.as_ptr() as LPARAM) };
                 if index < 0 {
                     return Err("Cannot populate application list.".into());
@@ -1217,8 +1223,8 @@ impl App {
                 unsafe { SendMessageW(self.window_list, LB_SETCURSEL, index, 0) };
             }
         }
-        set_text(self.list_count, &format!("Open applications ({count}) - updated automatically"));
-        Ok(format!("{count} open windows. Click a row, then Fit window, or double-click to select."))
+        set_text(self.list_count, &format!("Open applications ({count}) · auto-refresh"));
+        Ok(format!("{count} open windows. Choose a window, then Fit window; double-click to select."))
     }
 
     fn select_window(&mut self) -> Result<String, String> {
@@ -1305,6 +1311,21 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        WM_CTLCOLORSTATIC => {
+            // Use the window background for text labels, but preserve the
+            // system's disabled/read-only edit control treatment.
+            // SAFETY: the message supplies a live HDC and child HWND.
+            unsafe {
+                let mut class = [0u16; 16];
+                let len = GetClassNameW(lparam as HWND, class.as_mut_ptr(), class.len() as i32);
+                if len > 0 && String::from_utf16_lossy(&class[..len as usize]).eq_ignore_ascii_case("Static") {
+                    let dc = wparam as HDC;
+                    SetBkColor(dc, GetSysColor(COLOR_WINDOW));
+                    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+                    return GetSysColorBrush(COLOR_WINDOW) as LRESULT;
+                }
+            }
+        }
         WM_COMMAND => {
             let id = wparam & 0xffff;
             let notification = wparam >> 16;
@@ -1498,6 +1519,18 @@ unsafe extern "system" fn window_proc(
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
+// Own the font for the lifetime of the control panel.
+struct UiFont(HFONT);
+
+impl Drop for UiFont {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: this is our CreateFontW result, never a stock font.
+            unsafe { DeleteObject(self.0) };
+        }
+    }
+}
+
 fn control(
     parent: HWND,
     class: &str,
@@ -1505,8 +1538,9 @@ fn control(
     id: usize,
     style: u32,
     bounds: (i32, i32, i32, i32),
-    scale: i32,
+    appearance: (i32, HFONT),
 ) -> Result<HWND, String> {
+    let (scale, font) = appearance;
     let (x, y, w, h) = bounds;
     let scaled = |v| v * scale / 96;
     // SAFETY: class/label are valid during creation, parent is our live GUI window,
@@ -1532,7 +1566,7 @@ fn control(
         SendMessageW(
             hwnd,
             WM_SETFONT,
-            GetStockObject(DEFAULT_GUI_FONT) as usize,
+            if font.is_null() { GetStockObject(DEFAULT_GUI_FONT) as usize } else { font as usize },
             1,
         );
         Ok(hwnd)
@@ -1561,6 +1595,12 @@ pub fn run() -> Result<(), String> {
             return Err(last_error("Cannot register GUI class"));
         }
         let scale = GetDpiForSystem().max(96) as i32;
+        // Segoe UI at 13 logical pixels. Fall back to the stock system font
+        // if creation fails, retaining the current native control behavior.
+        let font = UiFont(CreateFontW(
+            -(13 * scale / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
+            wide("Segoe UI").as_ptr(),
+        ));
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         let host = CreateWindowExW(
             0,
@@ -1583,7 +1623,7 @@ pub fn run() -> Result<(), String> {
         // a single long-lived label borrow across all control creations.
         let add = |class: &str, label: &str, id: usize, style: u32,
                    bounds: (i32, i32, i32, i32)| {
-            control(host, class, label, id, style, bounds, scale)
+            control(host, class, label, id, style, bounds, (scale, font.0))
         };
         let prefs = Preferences::load().unwrap_or_default();
         let physical_label = prefs.physical.to_string();
