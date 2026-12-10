@@ -65,7 +65,7 @@ Run the geometry CLI directly:
 3. Choose the application's window title in the dropdown and click **Select**. Click **Refresh** if a window was opened after Inchception started. Check the preview.
 4. Click **Fit window**. Click **Restore** to undo; closing Inchception attempts restoration. Choose a smaller size if the centered region overlaps the taskbar.
 
-The preview uses the target window's monitor and native desktop pixels. M1 compensates for invisible Win32 borders using the visible DWM frame. This version can optionally hide unused pixels with cinematic matte; it does not force fullscreen or maximized windows, change resolution, or manage multiple windows.
+The preview uses the target window's monitor and native desktop pixels. M1 compensates for invisible Win32 borders using the visible DWM frame. This version can optionally hide unused pixels with cinematic matte and refit a selected window after native maximize. It does not force fullscreen windows, change resolution, or manage multiple windows.
 
 The Windows GUI uses windows-sys (the first build may download crates); no administrator privileges or GitHub Actions are needed for normal local use. The dimensions assume uniform pixel density and native aspect ratio.
 
@@ -143,3 +143,12 @@ Matte is opt-in and never starts automatically. Enabling it requires registering
 ### Window selection
 
 The dropdown lists visible, titled, non-minimized, non-maximized resizable windows on startup and when Refresh is clicked. If a window is missing, restore it down using its title-bar button, then refresh. Select validates the window again before creating a target; no countdown or focus switch is required. Restore any previously fitted window before choosing another. Elevated, hidden and non-resizable windows remain unsupported.
+
+## Virtual maximize (Windows, experimental)
+
+1. Select an ordinary resizable window and click **Fit window**.
+2. Click **Enable virtual maximize**. The workspace geometry is fixed for this session.
+3. Click the selected application's usual Windows maximize button. Inchception detects native maximize, requests a normal window state, then fits it to the saved workspace.
+4. **Disable virtual maximize** stops monitoring without changing the current window size. **Restore** disables both workspace modes and restores the original window placement.
+
+This is best-effort, not an operating-system virtual monitor or a replacement for the Windows maximize API. The window may briefly fill the real monitor. The app polls only the selected window every 250 ms while explicitly enabled, and stops on a monitor change, target closure, failed restore/refit, or rapid repeated maximize attempts. It leaves ordinary moves and resizes alone. Matte may be removed during native maximize for safety; re-enable matte after the refit. Minimized windows are left alone unless minimized during a pending restore. Exclusive fullscreen and custom maximize implementations are not supported. No hooks, injection or drivers. Local native testing is required.

@@ -9,6 +9,7 @@ mod windows_matte;
 mod windows_monitor;
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 use windows_matte::Matte;
 use windows_monitor::Display;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -38,6 +39,9 @@ const MATTE_TIMER: usize = 2;
 // Win32 STATIC control style SS_BLACKRECT.
 const BLACK_RECT: u32 = 4;
 const REFRESH: usize = 109;
+const VIRTUAL_ON: usize = 110;
+const VIRTUAL_OFF: usize = 111;
+const VIRTUAL_TIMER: usize = 3;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -370,6 +374,16 @@ struct Ruler {
     pixels: u32,
 }
 
+/// Frozen workspace for an explicitly enabled, single-window maximize session.
+struct VirtualMaximize {
+    monitor: HMONITOR,
+    host: Rect,
+    region: Rect,
+    ppi: f64,
+    restoring_since: Option<Instant>,
+    last_attempt: Option<Instant>,
+}
+
 struct App {
     host: HWND,
     physical: HWND,
@@ -382,6 +396,8 @@ struct App {
     measurement: HWND,
     ruler: Option<Ruler>,
     matte: Option<Matte>,
+    virtual_max: Option<VirtualMaximize>,
+    virtual_status: HWND,
     scale: i32,
     target: Option<Target>,
     window_list: HWND,
@@ -531,6 +547,127 @@ impl App {
         }
     }
 
+    fn disable_virtual(&mut self) {
+        if self.virtual_max.take().is_some() {
+            // SAFETY: timer belongs to the GUI thread's own window.
+            unsafe { KillTimer(self.host, VIRTUAL_TIMER) };
+        }
+        set_text(self.virtual_status, "Virtual maximize: off");
+    }
+
+    fn enable_virtual(&mut self) -> Result<String, String> {
+        if self.virtual_max.is_some() {
+            return Ok("Virtual maximize is already enabled.".into());
+        }
+        let region = self.region()?;
+        let target = self.target.as_ref().ok_or("Select a window first.")?;
+        if target.original.is_none() || !frame_matches(target.hwnd, region) {
+            return Err("Fit the selected window before enabling virtual maximize.".into());
+        }
+        let display = target.display()?;
+        let ppi = display.ppi(self.physical_inches()?)?;
+        // SAFETY: timer is registered on our own live GUI window.
+        if unsafe { SetTimer(self.host, VIRTUAL_TIMER, 250, None) } == 0 {
+            return Err(last_error("Cannot start virtual maximize timer"));
+        }
+        self.virtual_max = Some(VirtualMaximize {
+            monitor: display.handle,
+            host: display.bounds,
+            region,
+            ppi,
+            restoring_since: None,
+            last_attempt: None,
+        });
+        set_text(self.virtual_status, "Virtual maximize: on (selected window)");
+        Ok("Use the selected window's normal maximize button. Restore ends the session.".into())
+    }
+
+    fn virtual_tick(&mut self) -> Result<(), String> {
+        let Some(session) = self.virtual_max.as_mut() else {
+            return Ok(());
+        };
+        let target = self.target.as_mut().ok_or("No selected window.")?;
+        if !target.valid() || target.original.is_none() {
+            return Err("Target closed or original placement is unavailable.".into());
+        }
+        // SAFETY: Win32 validates opaque window handles; no Rust pointers escape.
+        let (monitor, minimized, maximized, visible) = unsafe {
+            (
+                MonitorFromWindow(target.hwnd, MONITOR_DEFAULTTONEAREST),
+                IsIconic(target.hwnd) != 0,
+                IsZoomed(target.hwnd) != 0,
+                IsWindowVisible(target.hwnd) != 0,
+            )
+        };
+        if monitor != session.monitor || !visible {
+            return Err("Target moved to another monitor or became hidden.".into());
+        }
+        if minimized {
+            if session.restoring_since.is_some() {
+                return Err("Target was minimized during virtual maximize.".into());
+            }
+            return Ok(());
+        }
+        if let Some(started) = session.restoring_since {
+            if started.elapsed() > Duration::from_secs(3) {
+                return Err("The application did not leave native maximize.".into());
+            }
+            if maximized {
+                return Ok(());
+            }
+            let display = target.display()?;
+            if display.bounds != session.host {
+                return Err("Display geometry changed.".into());
+            }
+            session.restoring_since = None;
+            let report = target.fit(session.region, session.ppi)?;
+            if !frame_matches(target.hwnd, session.region) {
+                return Err("Application refused the requested workspace bounds.".into());
+            }
+            self.message(&format!("Virtual maximize: {report}"));
+            return Ok(());
+        }
+        if !maximized {
+            return Ok(());
+        }
+        if session
+            .last_attempt
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(2))
+        {
+            return Err("Application repeatedly maximized; stopped to avoid a resize loop.".into());
+        }
+        let display = Display::of(target.hwnd)?;
+        if display.bounds != session.host {
+            return Err("Display geometry changed.".into());
+        }
+        // SAFETY: post a restore request to the validated selected window only.
+        // Async avoids waiting for another application's UI thread at this step.
+        if unsafe { ShowWindowAsync(target.hwnd, SW_RESTORE) } == 0 {
+            return Err(last_error("Cannot request normal window state"));
+        }
+        let now = Instant::now();
+        session.restoring_since = Some(now);
+        session.last_attempt = Some(now);
+        Ok(())
+    }
+
+    fn check_virtual(&mut self) {
+        if self.virtual_max.is_some()
+            && self.matte.is_some()
+            && self.target.as_ref().is_some_and(|target| {
+                // SAFETY: query only the validated selected HWND.
+                target.valid() && unsafe { IsZoomed(target.hwnd) != 0 }
+            })
+        {
+            self.disable_matte(true);
+        }
+        if let Err(error) = self.virtual_tick() {
+            self.disable_virtual();
+            self.disable_matte(true);
+            self.message(&format!("Virtual maximize stopped: {error} Restore remains available."));
+        }
+    }
+
     fn disable_matte(&mut self, reveal: bool) {
         if self.matte.take().is_some() {
             // SAFETY: timer and window belong to the GUI thread.
@@ -590,8 +727,15 @@ impl App {
             self.disable_matte(true);
             return Ok("Matte off. Window size unchanged.".into());
         }
+        if id == VIRTUAL_OFF {
+            self.disable_virtual();
+            return Ok("Virtual maximize off. Window size unchanged.".into());
+        }
         if self.matte.is_some() && id != RESTORE {
             return Err("Disable matte with Ctrl+Alt+M before changing settings.".into());
+        }
+        if self.virtual_max.is_some() && !matches!(id, RESTORE | MATTE_ON | VIRTUAL_ON) {
+            return Err("Disable virtual maximize before changing workspace settings.".into());
         }
         match id {
             REFRESH => self.refresh_windows(),
@@ -630,7 +774,9 @@ impl App {
             RULER => self.show_ruler(),
             CALIBRATE => self.calibrate(),
             MATTE_ON => self.enable_matte(),
+            VIRTUAL_ON => self.enable_virtual(),
             RESTORE => {
+                self.disable_virtual();
                 self.disable_matte(true);
                 self.target.as_mut().ok_or("No target selected.")?.restore()
             }
@@ -709,6 +855,7 @@ impl App {
     }
 
     fn close(&mut self) -> bool {
+        self.disable_virtual();
         self.disable_matte(false);
         if let Some(target) = self.target.as_mut() {
             if let Err(error) = target.restore() {
@@ -738,7 +885,18 @@ unsafe extern "system" fn window_proc(
             let id = wparam & 0xffff;
             if matches!(
                 id,
-                PICK | PREVIEW | FIT | RESTORE | DETECT | RULER | CALIBRATE | MATTE_ON | MATTE_OFF | REFRESH
+                PICK
+                    | PREVIEW
+                    | FIT
+                    | RESTORE
+                    | DETECT
+                    | RULER
+                    | CALIBRATE
+                    | MATTE_ON
+                    | MATTE_OFF
+                    | REFRESH
+                    | VIRTUAL_ON
+                    | VIRTUAL_OFF
             ) && wparam >> 16 == 0
             {
                 APP.with(|slot| {
@@ -763,6 +921,16 @@ unsafe extern "system" fn window_proc(
             });
             return 0;
         }
+        WM_TIMER if wparam == VIRTUAL_TIMER => {
+            APP.with(|slot| {
+                if let Ok(mut slot) = slot.try_borrow_mut() {
+                    if let Some(app) = slot.as_mut() {
+                        app.check_virtual();
+                    }
+                }
+            });
+            return 0;
+        }
         WM_TIMER if wparam == MATTE_TIMER => {
             APP.with(|slot| {
                 if let Ok(mut slot) = slot.try_borrow_mut() {
@@ -777,9 +945,10 @@ unsafe extern "system" fn window_proc(
             APP.with(|slot| {
                 if let Ok(mut slot) = slot.try_borrow_mut() {
                     if let Some(app) = slot.as_mut() {
-                        if app.matte.is_some() {
+                        if app.matte.is_some() || app.virtual_max.is_some() {
+                            app.disable_virtual();
                             app.disable_matte(true);
-                            app.message("Matte removed after display or system settings changed.");
+                            app.message("Workspace modes stopped after display or system settings changed.");
                         }
                     }
                 }
@@ -882,7 +1051,7 @@ pub fn run() -> Result<(), String> {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             600 * scale / 96,
-            600 * scale / 96,
+            670 * scale / 96,
             null_mut(),
             null_mut(),
             instance,
@@ -1025,6 +1194,27 @@ pub fn run() -> Result<(), String> {
             0,
             (16, 485, 550, 24),
         )?;
+        add(
+            "BUTTON",
+            "Enable virtual maximize",
+            VIRTUAL_ON,
+            WS_TABSTOP,
+            (16, 517, 210, 34),
+        )?;
+        add(
+            "BUTTON",
+            "Disable virtual maximize",
+            VIRTUAL_OFF,
+            WS_TABSTOP,
+            (238, 517, 210, 34),
+        )?;
+        let virtual_status = add(
+            "STATIC",
+            "Virtual maximize: off",
+            0,
+            0,
+            (16, 558, 550, 24),
+        )?;
         APP.with(|slot| {
             *slot.borrow_mut() = Some(App {
                 host,
@@ -1038,6 +1228,8 @@ pub fn run() -> Result<(), String> {
                 measurement,
                 ruler: None,
                 matte: None,
+                virtual_max: None,
+                virtual_status,
                 scale,
                 target: None,
                 window_list,
@@ -1055,6 +1247,7 @@ pub fn run() -> Result<(), String> {
             if result <= 0 {
                 APP.with(|slot| {
                     if let Some(mut app) = slot.borrow_mut().take() {
+                        app.disable_virtual();
                         app.disable_matte(false);
                         if let Some(target) = app.target.as_mut() {
                             let _ = target.restore();
