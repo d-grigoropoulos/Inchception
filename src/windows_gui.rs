@@ -90,7 +90,9 @@ impl Target {
                 || hwnd == GetShellWindow()
                 || text(hwnd).is_empty()
             {
-                return Err("Select a normal, resizable application window (not maximized).".into());
+                return Err(
+                    "Select a normal, resizable application window (not maximized).".into(),
+                );
             }
             let mut cloaked = 0u32;
             if DwmGetWindowAttribute(
@@ -101,11 +103,17 @@ impl Target {
             ) < 0
                 || cloaked != 0
             {
-                return Err("This window is hidden or its visibility could not be verified.".into());
+                return Err(
+                    "This window is hidden or its visibility could not be verified.".into(),
+                );
             }
             // The marker is an opaque value, not a dereferenced pointer. Window properties
             // disappear when the target is destroyed, helping reject recycled HWNDs.
-            let marker = wide(&format!("Inchception.{}.{}", std::process::id(), owner as usize));
+            let marker = wide(&format!(
+                "Inchception.{}.{}",
+                std::process::id(),
+                owner as usize
+            ));
             if SetPropW(hwnd, marker.as_ptr(), owner) == 0 {
                 return Err(last_error("Cannot identify target (possibly elevated)"));
             }
@@ -168,7 +176,9 @@ impl Target {
             || i64::from(region.x) + i64::from(region.width) > i64::from(work.right)
             || i64::from(region.y) + i64::from(region.height) > i64::from(work.bottom)
         {
-            return Err("Region overlaps the taskbar/work-area boundary. Choose a smaller size.".into());
+            return Err(
+                "Region overlaps the taskbar/work-area boundary. Choose a smaller size.".into(),
+            );
         }
         Ok(region)
     }
@@ -203,7 +213,9 @@ impl Target {
             )
         } == 0
         {
-            return Err(last_error("Resize failed; original placement remains saved"));
+            return Err(last_error(
+                "Resize failed; original placement remains saved",
+            ));
         }
         let actual = outer_rect(self.hwnd)?;
         if actual.left != region.x
@@ -219,7 +231,9 @@ impl Target {
                 actual.top
             ));
         }
-        Ok(format!("Fitted {width} x {height} px. Restore is available."))
+        Ok(format!(
+            "Fitted {width} x {height} px. Restore is available."
+        ))
     }
 
     fn restore(&mut self) -> Result<String, String> {
@@ -228,7 +242,9 @@ impl Target {
         };
         if !self.valid() {
             self.original = None;
-            return Ok("Original window closed or identity changed; no restoration attempted.".into());
+            return Ok(
+                "Original window closed or identity changed; no restoration attempted.".into(),
+            );
         }
         // SAFETY: placement was read from the same validated window and is still initialized.
         if unsafe { SetWindowPlacement(self.hwnd, &placement) } == 0 {
@@ -298,7 +314,10 @@ impl App {
             }
             PREVIEW => {
                 let r = self.region()?;
-                Ok(format!("Preview: {} x {} px at ({}, {}).", r.width, r.height, r.x, r.y))
+                Ok(format!(
+                    "Preview: {} x {} px at ({}, {}).",
+                    r.width, r.height, r.x, r.y
+                ))
             }
             FIT => {
                 let r = self.region()?;
@@ -376,7 +395,9 @@ unsafe extern "system" fn window_proc(
                     .unwrap_or(false)
             });
             if close {
-                APP.with(|slot| { slot.borrow_mut().take(); });
+                APP.with(|slot| {
+                    slot.borrow_mut().take();
+                });
                 // SAFETY: own window, destroyed on the creating thread.
                 unsafe { DestroyWindow(hwnd) };
             }
@@ -424,7 +445,12 @@ fn control(
         if hwnd.is_null() {
             return Err(last_error("Cannot create control"));
         }
-        SendMessageW(hwnd, WM_SETFONT, GetStockObject(DEFAULT_GUI_FONT) as usize, 1);
+        SendMessageW(
+            hwnd,
+            WM_SETFONT,
+            GetStockObject(DEFAULT_GUI_FONT) as usize,
+            1,
+        );
         Ok(hwnd)
     }
 }
@@ -468,19 +494,66 @@ pub fn run() -> Result<(), String> {
         if host.is_null() {
             return Err(last_error("Cannot create main window"));
         }
-        let add = |class, label, id, style, bounds| {
-            control(host, class, label, id, style, bounds, scale)
-        };
-        add("STATIC", "Physical monitor diagonal (inches):", 0, 0, (16, 20, 280, 24))?;
-        let physical = add("EDIT", "55", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (310, 18, 110, 26))?;
-        add("STATIC", "Target diagonal (inches):", 0, 0, (16, 58, 280, 24))?;
-        let desired = add("EDIT", "32", 0, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, (310, 56, 110, 26))?;
-        add("BUTTON", "Select window (3 sec)", PICK, WS_TABSTOP, (16, 100, 210, 34))?;
-        add("BUTTON", "Preview", PREVIEW, WS_TABSTOP, (238, 100, 182, 34))?;
+        let add =
+            |class, label, id, style, bounds| control(host, class, label, id, style, bounds, scale);
+        add(
+            "STATIC",
+            "Physical monitor diagonal (inches):",
+            0,
+            0,
+            (16, 20, 280, 24),
+        )?;
+        let physical = add(
+            "EDIT",
+            "55",
+            0,
+            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32,
+            (310, 18, 110, 26),
+        )?;
+        add(
+            "STATIC",
+            "Target diagonal (inches):",
+            0,
+            0,
+            (16, 58, 280, 24),
+        )?;
+        let desired = add(
+            "EDIT",
+            "32",
+            0,
+            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32,
+            (310, 56, 110, 26),
+        )?;
+        add(
+            "BUTTON",
+            "Select window (3 sec)",
+            PICK,
+            WS_TABSTOP,
+            (16, 100, 210, 34),
+        )?;
+        add(
+            "BUTTON",
+            "Preview",
+            PREVIEW,
+            WS_TABSTOP,
+            (238, 100, 182, 34),
+        )?;
         let selected = add("STATIC", "No target selected", 0, 0, (16, 146, 430, 28))?;
         add("BUTTON", "Fit window", FIT, WS_TABSTOP, (16, 184, 210, 34))?;
-        add("BUTTON", "Restore", RESTORE, WS_TABSTOP, (238, 184, 182, 34))?;
-        let status = add("STATIC", "Enter sizes, then select a normal application window.", 0, 0, (16, 232, 430, 66))?;
+        add(
+            "BUTTON",
+            "Restore",
+            RESTORE,
+            WS_TABSTOP,
+            (238, 184, 182, 34),
+        )?;
+        let status = add(
+            "STATIC",
+            "Enter sizes, then select a normal application window.",
+            0,
+            0,
+            (16, 232, 430, 66),
+        )?;
         APP.with(|slot| {
             *slot.borrow_mut() = Some(App {
                 host,
