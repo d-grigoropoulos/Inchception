@@ -1,5 +1,5 @@
 //! Display identity, read-only EDID lookup, and per-monitor calibration persistence.
-use inchception::geometry::{Rect, edid_diagonal};
+use focal::geometry::{Rect, edid_diagonal};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{

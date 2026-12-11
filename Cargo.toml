@@ -1,10 +1,10 @@
 [package]
-name = "inchception"
+name = "focal"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 publish = false
-default-run = "inchception"
+default-run = "focal"
 
 [dependencies]
 

@@ -1,6 +1,6 @@
 //! Opt-in, bounded reconciliation on the GUI thread. No injection or input hooks.
 use super::{Display, Target, frame_insets, last_error, text, visible_rect};
-use inchception::geometry::{Rect, confine_rect};
+use focal::geometry::{Rect, confine_rect};
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM};

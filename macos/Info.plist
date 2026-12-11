@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleExecutable</key><string>Inchception</string>
+  <key>CFBundleExecutable</key><string>Focal</string>
   <key>CFBundleIdentifier</key><string>com.inchception.local</string>
-  <key>CFBundleName</key><string>Inchception</string>
-  <key>CFBundleDisplayName</key><string>Inchception</string>
+  <key>CFBundleName</key><string>Focal</string>
+  <key>CFBundleDisplayName</key><string>Focal</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleIconFile</key><string>Inchception.icns</string>
+  <key>CFBundleIconFile</key><string>Focal.icns</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

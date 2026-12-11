@@ -12,7 +12,7 @@ xcrun --find swiftc >/dev/null || { echo "Install Xcode Command Line Tools: xcod
 # Explicit environment selection overrides the saved local choice.
 config_dir="$HOME/Library/Application Support/Inchception"
 identity_file="$config_dir/signing-identity"
-identity="${INCHCEPTION_SIGN_IDENTITY:-}"
+identity="${FOCAL_SIGN_IDENTITY:-${INCHCEPTION_SIGN_IDENTITY:-}}"
 if [[ -z "$identity" && -f "$identity_file" ]]; then
     identity="$(cat "$identity_file")"
 fi
@@ -44,28 +44,34 @@ else
 fi
 export MACOSX_DEPLOYMENT_TARGET=12.0
 target_dir="$PWD/target"
-cargo build --release --locked --bin inchception-cli --target-dir "$target_dir"
-bundle="$target_dir/macos/Inchception.app"
-stage="$(mktemp -d "$target_dir/inchception-mac.XXXXXX")"
+cargo build --release --locked --bin focal-cli --target-dir "$target_dir"
+bundle="$target_dir/macos/Focal.app"
+legacy_bundle="$target_dir/macos/Inchception.app"
+if [[ -d "$legacy_bundle" ]] && pgrep -f "$legacy_bundle/Contents/MacOS/Inchception" >/dev/null; then
+    echo "Quit the old Inchception app before building Focal." >&2; exit 1
+fi
+stage="$(mktemp -d "$target_dir/focal-mac.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-mkdir -p "$stage/Inchception.app/Contents/MacOS" "$stage/Inchception.app/Contents/Resources"
-cp macos/Info.plist "$stage/Inchception.app/Contents/Info.plist"
-cp "$target_dir/release/inchception-cli" "$stage/Inchception.app/Contents/MacOS/inchception-cli"
+mkdir -p "$stage/Focal.app/Contents/MacOS" "$stage/Focal.app/Contents/Resources"
+cp macos/Info.plist "$stage/Focal.app/Contents/Info.plist"
+cp "$target_dir/release/focal-cli" "$stage/Focal.app/Contents/MacOS/focal-cli"
 xcrun swiftc -swift-version 5 -O -framework AppKit -framework ApplicationServices -framework CoreGraphics \
-    macos/Inchception.swift -o "$stage/Inchception.app/Contents/MacOS/Inchception"
-cp assets/inchception.svg "$stage/Inchception.app/Contents/Resources/inchception.svg"
+    macos/Focal.swift -o "$stage/Focal.app/Contents/MacOS/Focal"
+cp assets/focal.svg "$stage/Focal.app/Contents/Resources/focal.svg"
 # Generate native .icns artwork using the local system Swift and iconutil.
-mkdir -p "$stage/Inchception.iconset"
-xcrun swift macos/MakeIcon.swift "$stage/Inchception.iconset"
-iconutil -c icns "$stage/Inchception.iconset" -o "$stage/Inchception.app/Contents/Resources/Inchception.icns"
-codesign --force --sign "$identity" --timestamp=none "$stage/Inchception.app/Contents/MacOS/inchception-cli"
-codesign --force --sign "$identity" --timestamp=none "$stage/Inchception.app"
-codesign --verify --deep --strict --verbose=2 "$stage/Inchception.app"
+mkdir -p "$stage/Focal.iconset"
+xcrun swift macos/MakeIcon.swift "$stage/Focal.iconset"
+iconutil -c icns "$stage/Focal.iconset" -o "$stage/Focal.app/Contents/Resources/Focal.icns"
+codesign --force --sign "$identity" --timestamp=none "$stage/Focal.app/Contents/MacOS/focal-cli"
+codesign --force --sign "$identity" --timestamp=none "$stage/Focal.app"
+codesign --verify --deep --strict --verbose=2 "$stage/Focal.app"
 echo "Designated requirement:"
-codesign -d -r- "$stage/Inchception.app"
-if [[ -d "$bundle" && "$identity" != "-" ]]; then
-    old_requirement="$(codesign -d -r- "$bundle" 2>&1 | sed -n 's/^designated => //p')"
-    new_requirement="$(codesign -d -r- "$stage/Inchception.app" 2>&1 | sed -n 's/^designated => //p')"
+codesign -d -r- "$stage/Focal.app"
+comparison="$bundle"
+if [[ ! -d "$comparison" && -d "$legacy_bundle" ]]; then comparison="$legacy_bundle"; fi
+if [[ -d "$comparison" && "$identity" != "-" ]]; then
+    old_requirement="$(codesign -d -r- "$comparison" 2>&1 | sed -n 's/^designated => //p')"
+    new_requirement="$(codesign -d -r- "$stage/Focal.app" 2>&1 | sed -n 's/^designated => //p')"
     if [[ "$old_requirement" != "$new_requirement" ]]; then
         echo "Warning: signing requirement changed. Accessibility may need one-time reapproval." >&2
     fi
@@ -73,12 +79,12 @@ fi
 mkdir -p "$target_dir/macos"
 if [[ -d "$bundle" ]]; then
     # Refuse replacing an executing bundle. Retain the old app if build fails.
-    if pgrep -f "$bundle/Contents/MacOS/Inchception" >/dev/null; then
-        echo "Quit Inchception before updating." >&2; exit 1
+    if pgrep -f "$bundle/Contents/MacOS/Focal" >/dev/null; then
+        echo "Quit Focal before updating." >&2; exit 1
     fi
     mv "$bundle" "$stage/previous.app"
 fi
-if ! mv "$stage/Inchception.app" "$bundle"; then
+if ! mv "$stage/Focal.app" "$bundle"; then
     [[ ! -d "$stage/previous.app" ]] || mv "$stage/previous.app" "$bundle"
     exit 1
 fi

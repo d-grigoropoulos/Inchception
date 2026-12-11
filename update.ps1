@@ -23,11 +23,11 @@ try {
 
     if (-not (Test-Path -LiteralPath '.git') -or
         -not (Test-Path -LiteralPath 'Cargo.toml' -PathType Leaf)) {
-        throw 'Run the script from the root of the Inchception Git checkout.'
+        throw 'Run the script from the root of the Focal Git checkout.'
     }
 
-    if (Get-Process -Name 'inchception', 'inchception-launcher' -ErrorAction SilentlyContinue) {
-        throw 'Close Inchception and its launcher normally, then run the updater again.'
+    if (Get-Process -Name 'focal', 'focal-launcher', 'inchception', 'inchception-launcher' -ErrorAction SilentlyContinue) {
+        throw 'Close Focal and its launcher normally, then run the updater again.'
     }
 
     $branch = git branch --show-current
@@ -62,7 +62,7 @@ try {
         throw 'Cargo build failed. An older executable, if present, was not launched.'
     }
 
-    $exe = Join-Path $targetDir 'release\inchception.exe'
+    $exe = Join-Path $targetDir 'release\focal.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
         throw "Expected executable not found: $exe"
     }
@@ -70,13 +70,13 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Could not record the successful build commit.'
     }
-    Set-Content -LiteralPath (Join-Path $targetDir 'inchception-built-commit') -Value $fullHead -NoNewline
+    Set-Content -LiteralPath (Join-Path $targetDir 'focal-built-commit') -Value $fullHead -NoNewline
     Write-Host "Build successful: $exe" -ForegroundColor Green
 
     if ($NoLaunch) {
         Write-Host '[3/3] Launch skipped (-NoLaunch).'
     } else {
-        Write-Host '[3/3] Launching Inchception...' -ForegroundColor Cyan
+        Write-Host '[3/3] Launching Focal...' -ForegroundColor Cyan
         Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot
     }
 } catch {

@@ -1,4 +1,4 @@
-# Inchception
+# Focal (formerly Inchception)
 
 ## Canon
 
@@ -8,7 +8,7 @@ Before project work, read [Canon AGENTS.md](https://github.com/d-grigoropoulos/c
 
 > A screen within a screen.
 
-A Rust-powered window management utility for people whose monitors are bigger than their ambitions
+Physical workspace management for Windows and macOS.
 
 **Status:** Proposed design · **Version:** 0.1 planning · **Scope:** Personal desktop utility
 
@@ -487,3 +487,7 @@ Owner approved 76% internal symbol coverage relative to the rounded tile for the
 ## Ergasterion — 2026-12-11
 
 Adopt the owner-approved [Canon local development root](https://github.com/d-grigoropoulos/canon/blob/main/engineering/README.md#approved-local-development-root--ergasterion-2026-12-11): macOS `~/Ergasterion/focal`, Windows `C:\Ergasterion\focal`. Preserve Git history, local changes, signing identities and application data. Owner moves existing checkouts locally after collision checks; no automatic relocation. Existing platform scope and build behavior unchanged. No native build, test or local move performed. Focal is the intended checkout name; repository and application identity remain unchanged until their separate rename.
+
+## 49. Focal identity migration (2026-12-11)
+
+Owner requested the full rename including file names. Focal is the active application brand; lowercase focal is the Cargo package, binaries, assets and Ergasterion checkout. Historical entries above refer to former Inchception names and are superseded for current commands. Current Mac bundle is target/macos/Focal.app; Windows target/release/focal.exe and focal-launcher.exe; CLI focal-cli. Preserve com.inchception.local bundle identifier, existing local signing configuration and Windows preference/calibration directories. Accept legacy signing environment variable as fallback. Existing artifacts are retained, quit old app before building and update old shortcuts. GitHub repository rename requires repository administration capability; current remote retained until renamed. No version bump, local build, test, or release publication. Source migration verified by inspection; native validation pending.

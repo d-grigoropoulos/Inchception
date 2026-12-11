@@ -20,7 +20,7 @@ fn dialog(message: &str, flags: u32) -> i32 {
         MessageBoxW(
             null_mut(),
             wide(message).as_ptr(),
-            wide("Inchception Launcher").as_ptr(),
+            wide("Focal Launcher").as_ptr(),
             flags,
         )
     }
@@ -39,7 +39,7 @@ fn checkout() -> Result<PathBuf, String> {
     exe.ancestors()
         .find(|path| path.join(".git").exists() && path.join("Cargo.toml").is_file())
         .map(Path::to_path_buf)
-        .ok_or_else(|| "Launcher must remain inside the Inchception Git checkout.".into())
+        .ok_or_else(|| "Launcher must remain inside the Focal Git checkout.".into())
 }
 
 fn output(root: &Path, program: &str, args: &[&str]) -> Result<Output, String> {
@@ -71,38 +71,38 @@ fn application_running(root: &Path) -> Result<bool, String> {
         output(
             root,
             "tasklist.exe",
-            &["/FI", "IMAGENAME eq inchception.exe", "/FO", "CSV", "/NH"],
+            &["/FI", "IMAGENAME eq focal.exe", "/FO", "CSV", "/NH"],
         )?,
         "Process check",
     )?;
     Ok(result.lines().any(|line| {
         line.to_ascii_lowercase()
-            .starts_with("\"inchception.exe\",")
+            .starts_with("\"focal.exe\",")
     }))
 }
 
 fn ensure_closed(root: &Path) -> Result<(), String> {
     if application_running(root)? {
-        return Err("Inchception is already running. Close it normally first.".into());
+        return Err("Focal is already running. Close it normally first.".into());
     }
     Ok(())
 }
 
 fn launch(root: &Path) -> Result<(), String> {
     ensure_closed(root)?;
-    let exe = root.join("target").join("release").join("inchception.exe");
+    let exe = root.join("target").join("release").join("focal.exe");
     if !exe.is_file() {
-        return Err("No local Inchception executable. Run update.ps1 to build it.".into());
+        return Err("No local Focal executable. Run update.ps1 to build it.".into());
     }
     Command::new(exe)
         .current_dir(root)
         .spawn()
-        .map_err(|e| format!("Cannot launch Inchception: {e}"))?;
+        .map_err(|e| format!("Cannot launch Focal: {e}"))?;
     Ok(())
 }
 
 fn offer_existing(root: &Path, reason: &str) -> Result<(), String> {
-    if !root.join("target/release/inchception.exe").is_file() {
+    if !root.join("target/release/focal.exe").is_file() {
         return Err(reason.to_owned());
     }
     if ask(&format!(
@@ -117,7 +117,7 @@ fn build(root: &Path, expected: &str) -> Result<(), String> {
     ensure_closed(root)?;
     let target = root.join("target");
     let staging = target.join("launcher-build");
-    let log_path = target.join("inchception-build.log");
+    let log_path = target.join("focal-build.log");
     std::fs::create_dir_all(&staging)
         .map_err(|e| format!("Cannot create local build directory: {e}"))?;
     let log = std::fs::File::create(&log_path)
@@ -135,7 +135,7 @@ fn build(root: &Path, expected: &str) -> Result<(), String> {
             "--release",
             "--locked",
             "--bin",
-            "inchception",
+            "focal",
             "--target-dir",
         ])
         .arg(&staging)
@@ -172,22 +172,22 @@ fn build(root: &Path, expected: &str) -> Result<(), String> {
     {
         return Err("Source changed during the build. No application was installed.".into());
     }
-    let built = staging.join("release/inchception.exe");
+    let built = staging.join("release/focal.exe");
     if !built.is_file() {
         return Err("Build completed but the expected executable is missing.".into());
     }
-    let installed = target.join("release/inchception.exe");
+    let installed = target.join("release/focal.exe");
     std::fs::create_dir_all(target.join("release"))
         .map_err(|e| format!("Cannot create release directory: {e}"))?;
     // Copy rather than move the Cargo artifact so incremental builds can reuse it.
     // Rename the sibling temporary file over the installed GUI only after copying.
-    let pending = target.join("release/inchception-update.tmp");
+    let pending = target.join("release/focal-update.tmp");
     std::fs::copy(&built, &pending)
         .map_err(|e| format!("Cannot stage updated executable: {e}"))?;
     ensure_closed(root)?;
     std::fs::rename(&pending, &installed)
         .map_err(|e| format!("Cannot replace the installed GUI: {e}"))?;
-    std::fs::write(target.join("inchception-built-commit"), expected)
+    std::fs::write(target.join("focal-built-commit"), expected)
         .map_err(|e| format!("Cannot record successful build: {e}"))?;
     launch(root)
 }
@@ -238,11 +238,11 @@ pub fn run() -> Result<(), String> {
             );
         }
         if !ask(&format!(
-            "A new Inchception update is available.\n\nLocal: {}\nGitHub: {}\n\nUpdate and build locally now? (No opens the existing build.)",
+            "A new Focal update is available.\n\nLocal: {}\nGitHub: {}\n\nUpdate and build locally now? (No opens the existing build.)",
             &local[..local.len().min(7)],
             &remote[..remote.len().min(7)]
         )) {
-            if root.join("target/release/inchception.exe").is_file() {
+            if root.join("target/release/focal.exe").is_file() {
                 launch(&root)?;
             }
             return Ok(());
@@ -263,14 +263,14 @@ pub fn run() -> Result<(), String> {
     }
 
     let stamp =
-        std::fs::read_to_string(root.join("target/inchception-built-commit")).unwrap_or_default();
-    if stamp.trim() != local || !root.join("target/release/inchception.exe").is_file() {
+        std::fs::read_to_string(root.join("target/focal-built-commit")).unwrap_or_default();
+    if stamp.trim() != local || !root.join("target/release/focal.exe").is_file() {
         if ask(
             "Source is current, but the latest local build is not recorded. Build and launch now?",
         ) {
             return build(&root, &local);
         }
-        if root.join("target/release/inchception.exe").is_file() {
+        if root.join("target/release/focal.exe").is_file() {
             launch(&root)?;
         }
         return Ok(());

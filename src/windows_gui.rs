@@ -1,6 +1,6 @@
 //! Windows-only UI and window fit/restore adapter.
 //! All HWNDs are opaque OS handles. Calls run on the GUI thread.
-use inchception::geometry::{
+use focal::geometry::{
     FrameInsets, Rect, calibrated_diagonal, centered_pixels, centered_region, physical_dimensions,
 };
 #[path = "windows_appearance.rs"]
@@ -239,7 +239,7 @@ impl Target {
             // The marker is an opaque value, not a dereferenced pointer. Window properties
             // disappear when the target is destroyed, helping reject recycled HWNDs.
             let marker = wide(&format!(
-                "Inchception.{}.{}",
+                "Focal.{}.{}",
                 std::process::id(),
                 owner as usize
             ));
@@ -885,7 +885,7 @@ impl App {
         // SAFETY: monitor handle queries and client rect use valid GUI handles/storage.
         unsafe {
             if MonitorFromWindow(self.host, MONITOR_DEFAULTTONEAREST) != display.handle {
-                return Err("Move Inchception onto the target monitor first.".into());
+                return Err("Move Focal onto the target monitor first.".into());
             }
             let mut client = RECT::default();
             if GetClientRect(self.host, &mut client) == 0 {
@@ -920,7 +920,7 @@ impl App {
                 || i64::from(bar.bottom) > bottom
             {
                 self.clear_ruler();
-                return Err("Move Inchception fully onto the target monitor.".into());
+                return Err("Move Focal fully onto the target monitor.".into());
             }
             let actual = u32::try_from(i64::from(bar.right) - i64::from(bar.left))
                 .map_err(|_| "Invalid ruler width")?;
@@ -1520,7 +1520,7 @@ impl App {
                     MessageBoxW(
                         self.host,
                         wide(&format!("{error}\nExit without completing restoration?")).as_ptr(),
-                        wide("Inchception").as_ptr(),
+                        wide("Focal").as_ptr(),
                         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
                     )
                 } != IDYES {
@@ -1537,7 +1537,7 @@ impl App {
                     MessageBoxW(
                         self.host,
                         wide(&format!("{error}\nExit without restoring?")).as_ptr(),
-                        wide("Inchception").as_ptr(),
+                        wide("Focal").as_ptr(),
                         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
                     )
                 } == IDYES;
@@ -1970,7 +1970,7 @@ pub fn run() -> Result<(), String> {
             return Err(last_error("Cannot enable per-monitor DPI awareness"));
         }
         let instance = GetModuleHandleW(null());
-        let class = wide("Inchception.Main");
+        let class = wide("Focal.Main");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
@@ -1994,7 +1994,7 @@ pub fn run() -> Result<(), String> {
         let host = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("Inchception").as_ptr(),
+            wide("Focal").as_ptr(),
             style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -2025,7 +2025,7 @@ pub fn run() -> Result<(), String> {
         let section = |label: &str, bounds: (i32, i32, i32, i32)| {
             control(host, "STATIC", label, 0, 0, bounds, (scale, heading.0))
         };
-        section("Inchception", (76, 16, 344, 25))?;
+        section("Focal", (76, 16, 344, 25))?;
         add("STATIC", "A screen within a screen.", 122, 0, (76, 42, 344, 22))?;
         add("STATIC", "Appearance", 122, 0, (574, 29, 90, 24))?;
         let appearance = add("COMBOBOX", "", APPEARANCE_MODE,
@@ -2223,7 +2223,7 @@ pub fn show_error(error: &str) {
         MessageBoxW(
             null_mut(),
             wide(error).as_ptr(),
-            wide("Inchception").as_ptr(),
+            wide("Focal").as_ptr(),
             MB_OK | MB_ICONERROR,
         );
     }

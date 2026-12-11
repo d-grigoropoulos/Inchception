@@ -97,8 +97,8 @@ func regionFor(_ screen: NSScreen, physical: Double, target: Double) throws -> C
           target >= 1, target < physical else {
         throw PrototypeError.message("Enter a target smaller than the physical monitor (1–300 inches).")
     }
-    let cli = Bundle.main.url(forAuxiliaryExecutable: "inchception-cli")
-        ?? Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/inchception-cli")
+    let cli = Bundle.main.url(forAuxiliaryExecutable: "focal-cli")
+        ?? Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/focal-cli")
     let process = Process()
     process.executableURL = cli
     process.arguments = [String(Int(screen.frame.width.rounded())), String(Int(screen.frame.height.rounded())),
@@ -308,7 +308,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         controls = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 510, height: 370),
                             styleMask: [.titled, .closable, .miniaturizable],
                             backing: .buffered, defer: false)
-        controls.title = "Inchception"
+        controls.title = "Focal"
         controls.isReleasedWhenClosed = false
         controls.delegate = self
         func heading(_ value: String) -> NSTextField {
@@ -335,7 +335,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             ])
             return panel
         }
-        let header = heading("Inchception")
+        let header = heading("Focal")
         let subtitle = NSTextField(labelWithString: "A screen within a screen.")
         subtitle.textColor = .secondaryLabelColor
         let logo = NSImageView(image: NSApp.applicationIconImage)
@@ -399,7 +399,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         advancedButton.target = self
         advancedButton.action = #selector(toggleAdvanced)
         advancedButton.bezelStyle = .rounded
-        let advancedHelp = NSTextField(wrappingLabelWithString: "Inchception uses macOS Accessibility to move and resize ordinary windows. No screen recording or display driver is required.")
+        let advancedHelp = NSTextField(wrappingLabelWithString: "Focal uses macOS Accessibility to move and resize ordinary windows. No screen recording or display driver is required.")
         advancedHelp.textColor = .secondaryLabelColor
         let advancedContent = column([advancedHelp])
         let advanced = card(advancedContent)
@@ -486,9 +486,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
 
         menuItem.button?.title = "▣"
         let menu = NSMenu()
-        for (label, action) in [("Show Inchception", #selector(showControls)),
+        for (label, action) in [("Show Focal", #selector(showControls)),
                                 ("Restore workspace", #selector(restoreAll)),
-                                ("Quit Inchception", #selector(quit))] {
+                                ("Quit Focal", #selector(quit))] {
             let item = NSMenuItem(title: label, action: action, keyEquivalent: "")
             item.target = self
             menu.addItem(item)
@@ -498,7 +498,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let appItem = NSMenuItem()
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
-        let quitItem = NSMenuItem(title: "Quit Inchception", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit Focal", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenu.addItem(quitItem)
         appItem.submenu = appMenu
         NSApp.mainMenu = mainMenu
@@ -702,7 +702,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             _ = NSWorkspace.shared.open(url)
         }
-        report("Enable the current Inchception app in Accessibility. If already enabled, remove and re-add its entry, then relaunch.")
+        report("Enable the current Focal app in Accessibility. If already enabled, remove and re-add its entry, then relaunch.")
     }
 
     @objc func showControls() {

@@ -17,7 +17,7 @@ cd focal
 bash macos/setup-signing.sh  # list valid identities; follow setup below
 # bash macos/setup-signing.sh FINGERPRINT
 bash macos/build.sh
-open target/macos/Inchception.app
+open target/macos/Focal.app
 ```
 
 For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the app before rebuilding. The local script bundles the Rust helper and icon and signs them with the selected persistent local identity. Complete the one-time signing setup below before building. Ad-hoc signing is available only as an explicit temporary option.
@@ -26,9 +26,9 @@ For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the 
 
 1. Select the external 42-inch display. Check the physical diagonal (some nominal 42-inch panels are 41.5 inches).
 2. Keep 42 / 32 as defaults or enter your measured diagonal.
-3. Click Grant Accessibility access. In System Settings → Privacy & Security → Accessibility, enable the locally built Inchception.app. Relaunch if needed.
+3. Click Grant Accessibility access. In System Settings → Privacy & Security → Accessibility, enable the locally built Focal.app. Relaunch if needed.
 4. Enable workspace. Matte is off on a fresh install and optional; an existing saved preference is preserved. Focus an ordinary app window (Finder, TextEdit, Safari). The prototype confines the focused resizable window after mouse release, preserving size where possible and shrinking only when necessary.
-5. The floating Restore button or menu bar ▣ → Restore workspace disables confinement, removes matte and attempts restoration of tracked windows. The menu bar also offers Show Inchception and Quit.
+5. The floating Restore button or menu bar ▣ → Restore workspace disables confinement, removes matte and attempts restoration of tracked windows. The menu bar also offers Show Focal and Quit.
 
 ## Safety and limitations
 
@@ -53,8 +53,12 @@ The macOS icon generator includes an 8% transparent optical margin around the ap
 
 ## Persistent local signing (Canon)
 
-Follow [Canon's macOS signing convention](https://github.com/d-grigoropoulos/canon/blob/main/engineering/macos-signing.md). Keep the existing bundle identifier `com.inchception.local` and bundle path. In Keychain Access, use an existing Apple Development signing identity or create a self-signed certificate using Certificate Assistant > Create a Certificate: name `Inchception Local`, Identity Type Self Signed Root, Certificate Type Code Signing. Keep the private key in your local keychain. Check signing trust for that certificate if needed; do not change unrelated trust settings.
+Follow [Canon's macOS signing convention](https://github.com/d-grigoropoulos/canon/blob/main/engineering/macos-signing.md). Keep the existing bundle identifier `com.inchception.local` and bundle path. In Keychain Access, use an existing Apple Development signing identity or create a self-signed certificate using Certificate Assistant > Create a Certificate: name `Focal Local`, Identity Type Self Signed Root, Certificate Type Code Signing. Keep the private key in your local keychain. Check signing trust for that certificate if needed; do not change unrelated trust settings.
 
-Run `bash macos/setup-signing.sh` to list valid identities. Copy the 40-character fingerprint of your chosen certificate and run `bash macos/setup-signing.sh FINGERPRINT`. This saves only the public fingerprint outside the repository in `~/Library/Application Support/Inchception/signing-identity`. Future builds reuse it; `INCHCEPTION_SIGN_IDENTITY` can explicitly override it. The build validates the identity, signs helper then bundle, verifies signatures, and reports the designated requirement and changes from the previous build. No silent fallback. `bash macos/build.sh --adhoc` is an explicit temporary alternative, not a persistent permission solution.
+Run `bash macos/setup-signing.sh` to list valid identities. Copy the 40-character fingerprint of your chosen certificate and run `bash macos/setup-signing.sh FINGERPRINT`. This saves only the public fingerprint outside the repository in `~/Library/Application Support/Inchception/signing-identity`. Future builds reuse it; `FOCAL_SIGN_IDENTITY` can explicitly override it. The build validates the identity, signs helper then bundle, verifies signatures, and reports the designated requirement and changes from the previous build. No silent fallback. `bash macos/build.sh --adhoc` is an explicit temporary alternative, not a persistent permission solution.
 
-After switching signing identity, quit the app, remove only its stale Accessibility entry, add the current app bundle and enable access. Relaunch. The permission button opens settings on demand, while Enable workspace is disabled until trusted. Compare `codesign -d -r- target/macos/Inchception.app` before and after another rebuild and check that Accessibility remains granted. Permission persistence is not guaranteed by signing alone. No certificates, keys or passwords are committed.
+After switching signing identity, quit the app, remove only its stale Accessibility entry, add the current app bundle and enable access. Relaunch. The permission button opens settings on demand, while Enable workspace is disabled until trusted. Compare `codesign -d -r- target/macos/Focal.app` before and after another rebuild and check that Accessibility remains granted. Permission persistence is not guaranteed by signing alone. No certificates, keys or passwords are committed.
+
+## Focal migration
+
+Formerly Inchception. Existing checkouts keep their Git history and remote; use the lowercase `focal` directory under Ergasterion. Quit both old and new applications before rebuilding. The old bundle/executables are not automatically deleted; launch the new Focal artifact and update shortcuts. Bundle identifier and legacy local preference/signing storage remain unchanged for compatibility. The bundle path change may require one-time Accessibility reapproval. No new native validation yet.

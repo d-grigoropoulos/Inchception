@@ -1,11 +1,11 @@
-use inchception::geometry::{Rect, centered_region};
+use focal::geometry::{Rect, centered_region};
 use std::process::ExitCode;
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() != 4 {
         return Err(
-            "usage: inchception <width_px> <height_px> <host_inches> <target_inches>".into(),
+            "usage: focal-cli <width_px> <height_px> <host_inches> <target_inches>".into(),
         );
     }
     let host = Rect {
@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Inchception: {error}");
+            eprintln!("Focal: {error}");
             ExitCode::FAILURE
         }
     }

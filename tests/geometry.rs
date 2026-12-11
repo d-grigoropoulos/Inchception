@@ -1,4 +1,4 @@
-use inchception::geometry::{GeometryError, Rect, centered_region};
+use focal::geometry::{GeometryError, Rect, centered_region};
 
 const HOST: Rect = Rect {
     x: 0,
@@ -98,7 +98,7 @@ fn odd_remainder_goes_to_bottom_right() {
 
 #[test]
 fn ruler_calibration_recovers_known_diagonal() {
-    use inchception::geometry::calibrated_diagonal;
+    use focal::geometry::calibrated_diagonal;
     let ppi = 3840.0_f64.hypot(2160.0) / 55.0;
     let measured_cm = 500.0 * 2.54 / ppi;
     let diagonal = calibrated_diagonal(HOST, 500, measured_cm).unwrap();
@@ -109,7 +109,7 @@ fn ruler_calibration_recovers_known_diagonal() {
 
 #[test]
 fn edid_uses_reported_dimensions_and_rejects_bad_checksum() {
-    use inchception::geometry::edid_diagonal;
+    use focal::geometry::edid_diagonal;
     let mut edid = [0u8; 128];
     edid[..8].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 0]);
     edid[21] = 60;
@@ -123,7 +123,7 @@ fn edid_uses_reported_dimensions_and_rejects_bad_checksum() {
 
 #[test]
 fn visible_frame_compensation() {
-    use inchception::geometry::FrameInsets;
+    use focal::geometry::FrameInsets;
     let visible = Rect {
         x: 803,
         y: 451,
@@ -149,7 +149,7 @@ fn visible_frame_compensation() {
 
 #[test]
 fn physical_readout_matches_pixel_density() {
-    use inchception::geometry::physical_dimensions;
+    use focal::geometry::physical_dimensions;
     let (width, height, diagonal) = physical_dimensions(1920, 1080, 92.0).unwrap();
     assert!((width - 1920.0 * 2.54 / 92.0).abs() < 1e-10);
     assert!((height - 1080.0 * 2.54 / 92.0).abs() < 1e-10);
@@ -158,7 +158,7 @@ fn physical_readout_matches_pixel_density() {
 
 #[test]
 fn matte_covers_only_unused_pixels() {
-    use inchception::geometry::matte_strips;
+    use focal::geometry::matte_strips;
     let host = Rect {
         x: -3840,
         y: -101,
@@ -186,7 +186,7 @@ fn matte_covers_only_unused_pixels() {
 
 #[test]
 fn matte_handles_full_size_and_invalid_regions() {
-    use inchception::geometry::matte_strips;
+    use focal::geometry::matte_strips;
     assert_eq!(matte_strips(HOST, HOST), Some(vec![]));
     assert_eq!(matte_strips(HOST, Rect { x: -1, ..HOST }), None);
     assert_eq!(matte_strips(HOST, Rect { width: 0, ..HOST }), None);
@@ -205,7 +205,7 @@ fn matte_handles_full_size_and_invalid_regions() {
 
 #[test]
 fn workspace_preserves_small_windows_and_clamps_edges() {
-    use inchception::geometry::confine_rect;
+    use focal::geometry::confine_rect;
     let workspace = Rect {
         x: -1000,
         y: 100,
@@ -230,7 +230,7 @@ fn workspace_preserves_small_windows_and_clamps_edges() {
 
 #[test]
 fn pixel_presets_are_exact_and_centered() {
-    use inchception::geometry::centered_pixels;
+    use focal::geometry::centered_pixels;
     assert_eq!(
         centered_pixels(HOST, 1920, 1080),
         Some(Rect { x: 960, y: 540, width: 1920, height: 1080 })

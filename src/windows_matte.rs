@@ -1,5 +1,5 @@
 //! Non-activating, click-through black overlays. Owned exclusively by the GUI thread.
-use inchception::geometry::{Rect, matte_strips};
+use focal::geometry::{Rect, matte_strips};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{BLACK_BRUSH, COLOR_BTNFACE, DEFAULT_GUI_FONT, GetStockObject, GetSysColorBrush};
@@ -49,7 +49,7 @@ unsafe extern "system" fn restore_proc(
         WM_COMMAND if wparam == RESTORE_ID && lparam != 0 => {
             // SAFETY: the property contains the GUI owner HWND, not a Rust pointer.
             unsafe {
-                let owner = GetPropW(hwnd, wide("Inchception.RestoreOwner").as_ptr());
+                let owner = GetPropW(hwnd, wide("Focal.RestoreOwner").as_ptr());
                 if !owner.is_null() {
                     PostMessageW(owner, RESTORE_EVENT, hwnd as WPARAM, 0);
                 }
@@ -125,9 +125,9 @@ impl Matte {
         let mut matte = Self {
             owner,
             windows: Vec::with_capacity(4),
-            class: wide("Inchception.Matte"),
+            class: wide("Focal.Matte"),
             registered: false,
-            restore_class: wide("Inchception.MatteRestore"),
+            restore_class: wide("Focal.MatteRestore"),
             restore_registered: false,
             restore_window: null_mut(),
             // SAFETY: owner is the live control panel window.
@@ -176,7 +176,7 @@ impl Matte {
             let popup = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 matte.restore_class.as_ptr(),
-                wide("Inchception Restore").as_ptr(),
+                wide("Focal Restore").as_ptr(),
                 WS_POPUP,
                 x,
                 y,
@@ -191,7 +191,7 @@ impl Matte {
                 return Err(error("Cannot create matte restore window"));
             }
             matte.restore_window = popup;
-            if SetPropW(popup, wide("Inchception.RestoreOwner").as_ptr(), owner) == 0 {
+            if SetPropW(popup, wide("Focal.RestoreOwner").as_ptr(), owner) == 0 {
                 return Err(error("Cannot attach restore button"));
             }
             let button = CreateWindowExW(
@@ -284,7 +284,7 @@ impl Drop for Matte {
         // SAFETY: these are our own overlay handles and our registered hotkey.
         unsafe {
             if !self.restore_window.is_null() {
-                RemovePropW(self.restore_window, wide("Inchception.RestoreOwner").as_ptr());
+                RemovePropW(self.restore_window, wide("Focal.RestoreOwner").as_ptr());
                 DestroyWindow(self.restore_window);
             }
             if self.restore_registered {

@@ -4,18 +4,18 @@ Run on the actual Windows machine only. These instructions do not constitute a p
 
 ## Build and record the baseline
 
-Close Inchception and its launcher. In PowerShell 7:
+Close Focal and its launcher. In PowerShell 7:
 
 ```powershell
-cd C:\Development\Inchception
+cd C:\Development\Focal
 git pull --ff-only
 git rev-parse --short HEAD
 cargo test --locked
 .\update.ps1 -NoLaunch
-Start-Process .\target\release\inchception.exe
+Start-Process .\target\release\focal.exe
 ```
 
-Record Windows version, monitor resolution, display scaling, actual physical diagonal, and commit. If Cargo fails, stop and send the full error or target/inchception-build.log. Do not mark later tests as passed.
+Record Windows version, monitor resolution, display scaling, actual physical diagonal, and commit. If Cargo fails, stop and send the full error or target/focal-build.log. Do not mark later tests as passed.
 
 ## Acceptance checklist
 

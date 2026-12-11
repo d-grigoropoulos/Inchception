@@ -1,10 +1,10 @@
 # Shared interface design
 
-Inchception takes its visual direction from Apple system utilities: clear typography, neutral backgrounds, generous spacing, restrained emphasis, and minimal decoration. Keep native window chrome and platform accessibility, keyboard navigation, and system colors.
+Focal takes its visual direction from Apple system utilities: clear typography, neutral backgrounds, generous spacing, restrained emphasis, and minimal decoration. Keep native window chrome and platform accessibility, keyboard navigation, and system colors.
 
 ## Common organization
 
-- Header: Inchception / A screen within a screen.
+- Header: Focal / A screen within a screen.
 - Workspace (left): physical display, workspace size, save as default, preview, workspace activation, matte controls and current status.
 - Applications (right): live list with readable names, refresh, fitting and restoration where implemented.
 - Advanced display settings: calibration on Windows, Accessibility permission and display selection on macOS.

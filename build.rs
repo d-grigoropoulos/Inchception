@@ -156,9 +156,9 @@ fn main() {
         word(&mut group, id);
     }
     resource(&mut res, 14, 1, &group); // RT_GROUP_ICON, ID 1
-    let path = out.join("inchception-icon.res");
+    let path = out.join("focal-icon.res");
     fs::write(&path, res).expect("Write local icon resource");
-    for bin in ["inchception", "inchception-launcher"] {
+    for bin in ["focal", "focal-launcher"] {
         println!("cargo:rustc-link-arg-bin={bin}={}", path.display());
     }
 }
