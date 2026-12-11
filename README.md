@@ -21,19 +21,19 @@ Install [Rust](https://rustup.rs/) (stable, 1.85 or newer). On Windows, install 
 Windows (PowerShell):
 
 ```powershell
-New-Item -ItemType Directory -Force -Path 'C:\Development'
-Set-Location 'C:\Development'
-git clone https://github.com/d-grigoropoulos/Inchception.git
-Set-Location 'C:\Development\Inchception'
+New-Item -ItemType Directory -Force -Path 'C:\Ergasterion'
+Set-Location 'C:\Ergasterion'
+git clone https://github.com/d-grigoropoulos/Inchception.git focal
+Set-Location 'C:\Ergasterion\focal'
 ```
 
 macOS (Terminal):
 
 ```sh
-mkdir -p ~/Development
-cd ~/Development
-git clone https://github.com/d-grigoropoulos/Inchception.git
-cd Inchception
+mkdir -p ~/Ergasterion
+cd ~/Ergasterion
+git clone https://github.com/d-grigoropoulos/Inchception.git focal
+cd focal
 ```
 
 For an existing checkout, move the repository directory (including `.git`) rather than cloning over or deleting uncommitted work. Run the following build commands from the checkout root:
@@ -101,14 +101,14 @@ The app now compensates for invisible Win32 borders using DWM extended frame bou
 Close Inchception normally, then open PowerShell 7. The first time only, pull the new script:
 
 ```powershell
-cd C:\Development\Inchception
+cd C:\Ergasterion\focal
 git pull --ff-only
 ```
 
 For subsequent updates, run:
 
 ```powershell
-cd C:\Development\Inchception
+cd C:\Ergasterion\focal
 .\update.ps1
 ```
 
@@ -123,13 +123,13 @@ For day-to-day use, launch `target\release\inchception-launcher.exe` instead of 
 First-time setup (PowerShell 7, with Inchception and its launcher closed):
 
 ```powershell
-cd C:\Development\Inchception
+cd C:\Ergasterion\focal
 git pull --ff-only
 .\update.ps1 -NoLaunch
 .\target\release\inchception-launcher.exe
 ```
 
-If script execution is blocked, review it and use `pwsh -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -NoLaunch` for that invocation. Create a desktop shortcut pointing to `C:\Development\Inchception\target\release\inchception-launcher.exe`; keep the executable inside the checkout.
+If script execution is blocked, review it and use `pwsh -NoProfile -ExecutionPolicy Bypass -File .\update.ps1 -NoLaunch` for that invocation. Create a desktop shortcut pointing to `C:\Ergasterion\focal\target\release\inchception-launcher.exe`; keep the executable inside the checkout.
 
 The launcher is a local development helper, not a background service, installer, or release downloader. It checks GitHub only when opened and uses existing Git/Cargo tools. A small build-commit marker in the ignored target directory records a successful build. It never force-resets the checkout or kills the GUI. Launcher-driven GUI builds use an isolated Cargo target directory and capture diagnostics in a local log; there is no separate build console. The last installed GUI is not replaced on compilation failure. If launcher code itself changes, close both applications and run `.\update.ps1 -NoLaunch` to rebuild the launcher, which cannot replace its own running executable. Native macOS updater support is not implemented.
 
