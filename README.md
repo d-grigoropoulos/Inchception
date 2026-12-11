@@ -217,7 +217,7 @@ Formerly Inchception. Existing checkouts keep their Git history and remote; use 
 
 ## Current source candidate — 0.2.0
 
-macOS-first focused refinements: live physical-size preview, compact scrollable native controls, one Enable/Restore action, advanced display and appearance settings, native menu-bar state, and safer edge containment. Six-point fitting clearance; actual AX frame must retain at least three points of clearance before opaque matte is shown. Matte is temporarily hidden during mouse interaction and if a focused window cannot be verified or fitted. No new multi-monitor behavior. Last verified native build revision is not established; no released 0.2.0 binary or native test result is claimed. See [macOS acceptance](macos/README.md#local-acceptance--011).
+macOS-first focused refinements: live physical-size preview, compact scrollable native controls, one Enable/Restore action, advanced display and appearance settings, native menu-bar state, and safer edge containment. Six-point fitting clearance; actual AX frame must retain at least three points of clearance before opaque matte is shown. Matte is temporarily hidden during mouse interaction and if a focused window cannot be verified or fitted. No new multi-monitor behavior. Last verified native build revision is not established; no released 0.2.0 binary or native test result is claimed. See [macOS acceptance](macos/README.md#consolidated-macos-acceptance--020).
 
 ## macOS 0.2.0 source candidate
 

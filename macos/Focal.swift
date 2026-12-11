@@ -653,7 +653,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let height: Int
         var target = 0.0
         if resolutionMode {
-            let parts = resolution.stringValue.lowercased().replacingOccurrences(of: "×", with: "x").split(separator: "x")
+            let parts = resolution.stringValue.lowercased().replacingOccurrences(of: "×", with: "x").split(separator: "x", omittingEmptySubsequences: false)
             guard parts.count == 2,
                   let w = Int(parts[0].trimmingCharacters(in: .whitespacesAndNewlines)),
                   let h = Int(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) else {
@@ -666,8 +666,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
                 throw PrototypeError.message("Enter a target smaller than the physical display.")
             }
             target = inches
-            width = Int((Double(hostWidth) * inches / host).rounded())
-            height = Int((Double(hostHeight) * inches / host).rounded())
+            let ratio = inches / host
+            width = Int((Double(hostWidth) * ratio).rounded())
+            height = Int((Double(hostHeight) * ratio).rounded())
         }
         guard width >= 64, height >= 64, width <= hostWidth, height <= hostHeight else {
             throw PrototypeError.message("Choose dimensions between 64 points and the display size.")
