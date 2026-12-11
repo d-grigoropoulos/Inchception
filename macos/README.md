@@ -67,7 +67,7 @@ Formerly Inchception. Existing checkouts keep their Git history and remote; use 
 
 Current source candidate, not locally verified. Use the existing signed build command. Verify a 42-inch to 32-inch region and correct centimetre/point/pixel preview; check compact layout and scroll access to advanced settings on the MacBook Air. Check the single Enable/Restore action and menu-bar state, and Shift-Command-E while Focal is focused (not a global shortcut). Test Finder, Safari and a window with a minimum size larger than the workspace. With matte off, drag and resize each edge; confirm full title bar and borders stay visible. Repeat with matte on. After mouse release, verify all edges, including corners, remain visible; if the app resists fitting, the matte must stay off rather than obscure content. Check application switching, unsupported windows, permission changes and restore of original placements. The 6-point fit clearance (3-point strict verification clearance) does not change the nominal physical workspace. Matte safety is based on the focused AX frame sampled by the existing 300 ms timer; transient clipping between samples and window shadows may still occur. Report app, display scaling and matte state if clipping persists. No animations or new sizing modes in this pass.
 
-## Consolidated macOS acceptance — 0.2.0
+## Consolidated macOS acceptance — 0.2.1
 
 Source candidate; not yet locally built or accepted. Quit Focal, pull main, run `bash macos/build.sh && open target/macos/Focal.app` from `~/Ergasterion/focal`. Retain the signing identity and bundle identifier. Test in one session:
 
@@ -77,3 +77,9 @@ Source candidate; not yet locally built or accepted. Quit Focal, pull main, run 
 4. Restore via floating button and status menu; check original frame. For a nearly full workspace, floating button may be omitted if no safe corner exists. Test Shift-Command-E while Focal is active (not global).
 5. Select Logical resolution, choose 1280 × 720 or a custom smaller size that fits the current logical desktop; check non-host-aspect rectangles and invalid/oversized input. The mode uses logical points, not a physical pixel-mode change. Verify exact preview/activation agreement. Switch back to inches, confirm saved inputs remain. Restart to confirm last valid settings and appearance persist.
 6. Repeat persistent signing rebuild and permission check. Record app, scaling, matte state and whether any clipping remains. Restore before quitting. No multi-monitor enhancements in this candidate.
+
+### Additional 0.2.1 checks in the same session
+
+- Toggle Show matte / Hide matte from the status menu while the workspace is active. Confirm no window is restored or moved solely because of the toggle; matte reappears only after verified containment. The active-session toggle does not replace the saved activation preference.
+- Check the menu readout distinguishes matte off, visible and paused. Try a fixed-size window that fits: it may be moved if position is writable without requiring a size setter.
+- If an app temporarily fails to respond during restoration, check that Focal retains a retry option instead of discarding its saved placement. Avoid deliberately force-quitting an app or changing security permissions just to exercise this check.

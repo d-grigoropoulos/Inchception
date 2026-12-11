@@ -215,10 +215,12 @@ Multi-monitor enhancements and remaining Windows acceptance tests are deferred. 
 
 Formerly Inchception. Existing checkouts keep their Git history and remote; use the lowercase `focal` directory under Ergasterion. Quit both old and new applications before rebuilding. The old bundle/executables are not automatically deleted; launch the new Focal artifact and update shortcuts. Bundle identifier and legacy local preference/signing storage remain unchanged for compatibility. The bundle path change may require one-time Accessibility reapproval. No new native validation yet.
 
-## Current source candidate — 0.2.0
+## Current source candidate — 0.2.1
 
-macOS-first focused refinements: live physical-size preview, compact scrollable native controls, one Enable/Restore action, advanced display and appearance settings, native menu-bar state, and safer edge containment. Six-point fitting clearance; actual AX frame must retain at least three points of clearance before opaque matte is shown. Matte is temporarily hidden during mouse interaction and if a focused window cannot be verified or fitted. No new multi-monitor behavior. Last verified native build revision is not established; no released 0.2.0 binary or native test result is claimed. See [macOS acceptance](macos/README.md#consolidated-macos-acceptance--020).
+macOS-first focused refinements: live physical-size preview, compact scrollable native controls, one Enable/Restore action, advanced display and appearance settings, native menu-bar state, and safer edge containment. Six-point fitting clearance; actual AX frame must retain at least three points of clearance before opaque matte is shown. Matte is temporarily hidden during mouse interaction and if a focused window cannot be verified or fitted. No new multi-monitor behavior. Last verified native build revision is not established; no released 0.2.1 binary or native test result is claimed. See [macOS acceptance](macos/README.md#consolidated-macos-acceptance--021).
 
-## macOS 0.2.0 source candidate
+## macOS 0.2.1 source candidate
 
-Choose inches or logical resolution presets/custom width × height. Live preview shows physical estimates and reported display-mode pixels separately; the Rust helper verifies exact workspace geometry before activation. Matte pauses for unverified frames and on app switches; the floating Restore button never intentionally overlaps the workspace. Native build and acceptance pending; see [macOS consolidated acceptance](macos/README.md#consolidated-macos-acceptance--020).
+Choose inches or logical resolution presets/custom width × height. Live preview shows physical estimates and reported display-mode pixels separately; the Rust helper verifies exact workspace geometry before activation. Matte pauses for unverified frames and on app switches; the floating Restore button never intentionally overlaps the workspace. Native build and acceptance pending; see [macOS consolidated acceptance](macos/README.md#consolidated-macos-acceptance--021).
+
+The 0.2.1 pre-acceptance correction adds live session-only matte controls, a menu-bar status readout, less restrictive fitting of fixed-size windows, and retention of original placements when AX restoration fails temporarily.

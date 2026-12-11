@@ -291,6 +291,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private var overlays: [MattePanel] = []
     private var matteVisible = false
     private var toggleMenuItem: NSMenuItem?
+    private var matteMenuItem: NSMenuItem?
+    private var statusMenuItem: NSMenuItem?
+    private var sessionMatte = false
     private var restorePanel: MattePanel?
     private var timer: Timer?
     private var spaceObserver: NSObjectProtocol?
@@ -385,6 +388,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         brandedHeader.spacing = 12
         changeAppearance()
         matteOption.setAccessibilityLabel("Black matte")
+        matteOption.target = self
+        matteOption.action = #selector(changeMatte)
         let matteRow = NSStackView(views: [NSTextField(labelWithString: "Black matte"), matteOption])
         matteRow.orientation = .horizontal
         matteRow.alignment = .centerY
@@ -526,10 +531,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
 
         updateMenuStatus()
         let menu = NSMenu()
+        menu.autoenablesItems = false
+        let stateItem = NSMenuItem(title: "Workspace off", action: nil, keyEquivalent: "")
+        stateItem.isEnabled = false
+        menu.addItem(stateItem)
+        statusMenuItem = stateItem
+        menu.addItem(.separator())
         let toggle = NSMenuItem(title: "Enable workspace", action: #selector(toggleWorkspace), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
         toggleMenuItem = toggle
+        let matteCommand = NSMenuItem(title: "Show matte", action: #selector(toggleMatte), keyEquivalent: "")
+        matteCommand.target = self
+        matteCommand.isEnabled = false
+        menu.addItem(matteCommand)
+        matteMenuItem = matteCommand
         for (label, action) in [("Show Focal", #selector(showControls)),
                                 ("Restore workspace", #selector(restoreAll)),
                                 ("Quit Focal", #selector(quit))] {
@@ -747,7 +763,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         sizingMode.isEnabled = !locked
         desired.isEnabled = !locked && !resolutionMode
         resolution.isEnabled = !locked && resolutionMode
-        matteOption.isEnabled = !locked
+        matteOption.isEnabled = running || !locked
+        updateMatteStatus()
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -856,7 +873,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             activeAXRegion = axRect(region)
             running = true
             persistSettings(id)
-            if matteOption.state == .on { createMatte(screen.frame, region) }
+            sessionMatte = matteOption.state == .on
+            if sessionMatte { createMatte(screen.frame, region) }
             createRestore(screen.frame, region)
             timer = Timer.scheduledTimer(withTimeInterval: 0.30, repeats: true) { [weak self] _ in self?.tick() }
             updateControls()
@@ -894,12 +912,45 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         }
     }
 
-    private func setMatteVisible(_ visible: Bool) {
+    // Live matte changes are session-only. The saved activation preference
+    // remains intact until the owner saves or enables a new workspace.
+    @objc func changeMatte() {
+        guard running else { return }
+        sessionMatte = matteOption.state == .on
+        if sessionMatte {
+            if overlays.isEmpty { createMatte(activeFrame, activeRegion) }
+            // The next verified focused-window frame may show the matte.
+        } else {
+            setMatteVisible(false)
+        }
+        updateMatteStatus()
+    }
+
+    @objc func toggleMatte() {
+        guard running else { return }
+        matteOption.state = sessionMatte ? .off : .on
+        changeMatte()
+    }
+
+    private func updateMatteStatus() {
+        matteMenuItem?.isEnabled = running
+        matteMenuItem?.title = sessionMatte ? "Hide matte" : "Show matte"
+        let label = !running ? (saved.isEmpty ? "Workspace off" : "Restoration pending")
+            : !sessionMatte ? "Workspace on · matte off"
+            : matteVisible ? "Workspace on · matte visible" : "Workspace on · matte paused"
+        if workspaceStatus.stringValue != label { workspaceStatus.stringValue = label }
+        if statusMenuItem?.title != label { statusMenuItem?.title = label }
+        menuItem.button?.toolTip = "Focal: " + label
+    }
+
+    private func setMatteVisible(_ requested: Bool) {
+        let visible = requested && sessionMatte
         guard visible != matteVisible, !overlays.isEmpty else { return }
         matteVisible = visible
         for overlay in overlays {
             if visible { overlay.orderFrontRegardless() } else { overlay.orderOut(nil) }
         }
+        updateMatteStatus()
     }
 
     private func createRestore(_ host: CGRect, _ region: CGRect) {
@@ -951,7 +1002,6 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
               (axValue(element, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
               !boolAttr(element, kAXMinimizedAttribute),
               !boolAttr(element, "AXFullScreen"),
-              settable(element, kAXPositionAttribute), settable(element, kAXSizeAttribute),
               let current = frameOf(element) else { setMatteVisible(false); return }
         // Restrict changes to the chosen display, based on the window center.
         let center = CGPoint(x: current.midX, y: current.midY)
@@ -974,6 +1024,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             return
         }
         setMatteVisible(false)
+        let needsMove = abs(current.minX - next.minX) > 1 || abs(current.minY - next.minY) > 1
+        let needsResize = abs(current.width - next.width) > 1 || abs(current.height - next.height) > 1
+        guard (!needsMove || settable(element, kAXPositionAttribute)),
+              (!needsResize || settable(element, kAXSizeAttribute)) else {
+            report("Window cannot be moved or resized as needed; matte paused."); return
+        }
         let entry: SavedWindow
         if let existing = saved.first(where: { $0.app.processIdentifier == app.processIdentifier && CFEqual($0.element, element) }) {
             entry = existing
@@ -1012,17 +1068,19 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         for overlay in overlays { overlay.close() }
         overlays.removeAll()
         matteVisible = false
+        sessionMatte = false
+        matteOption.state = defaults.bool(forKey: "matte") ? .on : .off
         activeID = nil
         var failed: [SavedWindow] = []
         for entry in saved {
             if entry.app.isTerminated { continue }
-            guard entry.valid else { continue }
-            // Invalid/closed windows are skipped. A live but unresponsive window
-            // remains available for a manual restore retry.
-            guard let frame = frameOf(entry.element) else {
-                if axValue(entry.element, kAXRoleAttribute) != nil { failed.append(entry) }
-                else if !AXIsProcessTrusted() { failed.append(entry) }
-                continue
+            // Discard only confirmed closed AX elements. Timeouts and permission
+            // failures must keep the original frame for a later retry.
+            var role: CFTypeRef?
+            let roleResult = AXUIElementCopyAttributeValue(entry.element, kAXRoleAttribute as CFString, &role)
+            if roleResult == .invalidUIElement { continue }
+            guard entry.valid, let frame = frameOf(entry.element) else {
+                failed.append(entry); continue
             }
             if closeEnough(frame, entry.original) { continue }
             if !setFrame(entry.element, entry.original) ||

@@ -10,7 +10,7 @@ Before project work, read [Canon AGENTS.md](https://github.com/d-grigoropoulos/c
 
 Physical workspace management for Windows and macOS.
 
-**Status:** Native prototypes · **Version:** 0.2.0 source candidate · **Scope:** Personal desktop utility
+**Status:** Native prototypes · **Version:** 0.2.1 source candidate · **Scope:** Personal desktop utility
 
 ## 1. Vision
 
@@ -501,3 +501,7 @@ Owner approved refinements and reported active-window edges appeared cut off in 
 Owner requested more changes for one local acceptance session. Add inches/logical-resolution modes with editable presets/custom dimensions and saved independent values. Reuse shared Rust centered_pixels via CLI --pixels; inexpensive live Swift preview checks identical rounded geometry at save/activation. Reject invalid or too-small geometry and disable activation until valid; preview width/height ratios independent and physical cm estimated from host diagonal. Hide matte on app activation until actual containment verified. Float Restore only in a visible corner outside workspace, else menu bar fallback. Retain prior 0.1.1 safety clearance and bounded retries, no global shortcuts, no new monitor management. Version milestone 0.2.0, bundle build 3; manifest, lock, plist, current docs synchronized. Source review only: no local compilation, native tests, CI or publication. See consolidated acceptance checklist in macos/README.md. Windows behavior unchanged except additive CLI and version metadata.
 
 Review follow-up within the 0.2.0 candidate: match Rust's ratio-first arithmetic exactly, reject malformed resolution strings with extra separators, add CLI contract tests for local execution, and point current README to the consolidated checklist. No tests executed remotely.
+
+## 52. Final pre-acceptance reliability pass — 0.2.1 (2026-12-11)
+
+Owner requested additional advances before consolidated Mac testing. Add session-only live matte toggle in panel and menu, explicit matte off/paused/visible menu status, preserve saved activation preference on Restore. Only query AX mutability when an attribute must change; allow a fixed-size window that fits to be moved. During restoration discard confirmed invalid/closed elements or terminated apps only; uncertain errors keep saved placements for Retry restore. Patch version 0.2.1 and bundle build 4; synchronized current metadata, README and acceptance checklist. No global hotkeys, multi-monitor expansion, Windows adapter changes, native build, test, CI or distribution. Source inspection only; freeze feature scope for local acceptance.

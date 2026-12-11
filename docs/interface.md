@@ -63,3 +63,7 @@ Retain the two-column Workspace/Applications layout with reduced spacing, a larg
 ## macOS sizing and containment milestone — 0.2.0
 
 Inches remain default; logical resolution permits presets/custom dimensions and non-host-aspect rectangles. Both preserve the other mode's input. Live preview uses rounded logical geometry, physical estimates and separately identified reported pixels, with Rust geometry verification at activation. Invalid geometry disables activation. On app focus change matte hides until the next verified frame; floating Restore is placed only outside the workspace or omitted in favor of menu-bar recovery. Native validation pending.
+
+## Live matte and restore reliability — 0.2.1
+
+Session-only matte control via the existing switch and status menu; explicit off/visible/paused state, without changing workspace geometry or restoring windows. Only require AX mutability for attributes that need changing, and preserve original frames on uncertain AX restore failures. Native verification pending.
