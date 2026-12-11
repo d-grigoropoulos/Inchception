@@ -55,3 +55,7 @@ User deferred multi-monitor enhancements and requested UI work, with next testin
 ## Approved icon internal margin
 
 The owner selected 76% of the rounded tile width for the outer square's centerline. Preserve the gradient, stroke weights, relative square proportions and macOS external padding. See [icon artwork](../assets/README.md). This is app-specific, not a universal Canon rule.
+
+## 0.1.1 macOS focused refinement
+
+Retain the two-column Workspace/Applications layout with reduced spacing, a larger live schematic, selected display and centimetres in the readout, logical points and reported-mode pixels distinguished. One state-aware primary action replaces separate enable/restore buttons; keep floating and menu-bar restoration. Advanced settings contain display selection, appearance, explicit save and help. Scroll the compact panel on smaller displays instead of expanding beyond the available screen. Display version next to the app name. Native menu-bar symbol conveys active/off state, with local Shift-Command-E toggle. Existing activation saves valid preferences. A six-point logical fitting inset and strict three-point containment check gate matte visibility; hide matte during mouse interaction or unverified/unfittable focus. Preserve nominal geometry and bounded retries. No animation, resolution-mode parity, global shortcut or multi-monitor work in this pass. Native validation pending.

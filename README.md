@@ -23,7 +23,7 @@ Windows (PowerShell):
 ```powershell
 New-Item -ItemType Directory -Force -Path 'C:\Ergasterion'
 Set-Location 'C:\Ergasterion'
-git clone https://github.com/d-grigoropoulos/Inchception.git focal
+git clone https://github.com/d-grigoropoulos/focal.git focal
 Set-Location 'C:\Ergasterion\focal'
 ```
 
@@ -32,7 +32,7 @@ macOS (Terminal):
 ```sh
 mkdir -p ~/Ergasterion
 cd ~/Ergasterion
-git clone https://github.com/d-grigoropoulos/Inchception.git focal
+git clone https://github.com/d-grigoropoulos/focal.git focal
 cd focal
 ```
 
@@ -214,3 +214,7 @@ Multi-monitor enhancements and remaining Windows acceptance tests are deferred. 
 ## Focal migration
 
 Formerly Inchception. Existing checkouts keep their Git history and remote; use the lowercase `focal` directory under Ergasterion. Quit both old and new applications before rebuilding. The old bundle/executables are not automatically deleted; launch the new Focal artifact and update shortcuts. Bundle identifier and legacy local preference/signing storage remain unchanged for compatibility. The bundle path change may require one-time Accessibility reapproval. No new native validation yet.
+
+## Current source candidate — 0.1.1
+
+macOS-first focused refinements: live physical-size preview, compact scrollable native controls, one Enable/Restore action, advanced display and appearance settings, native menu-bar state, and safer edge containment. Six-point fitting clearance; actual AX frame must retain at least three points of clearance before opaque matte is shown. Matte is temporarily hidden during mouse interaction and if a focused window cannot be verified or fitted. No new multi-monitor behavior. Last verified native build revision is not established; no released 0.1.1 binary or native test result is claimed. See [macOS acceptance](macos/README.md#local-acceptance--011).

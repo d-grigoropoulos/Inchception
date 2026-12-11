@@ -10,7 +10,7 @@ Before project work, read [Canon AGENTS.md](https://github.com/d-grigoropoulos/c
 
 Physical workspace management for Windows and macOS.
 
-**Status:** Proposed design · **Version:** 0.1 planning · **Scope:** Personal desktop utility
+**Status:** Proposed design · **Version:** 0.1.1 source candidate · **Scope:** Personal desktop utility
 
 ## 1. Vision
 
@@ -311,7 +311,7 @@ Windows (PowerShell):
 ```powershell
 New-Item -ItemType Directory -Force -Path 'C:\Ergasterion'
 Set-Location 'C:\Ergasterion'
-git clone https://github.com/d-grigoropoulos/Inchception.git focal
+git clone https://github.com/d-grigoropoulos/focal.git focal
 Set-Location 'C:\Ergasterion\focal'
 ```
 
@@ -320,7 +320,7 @@ macOS (Terminal):
 ```sh
 mkdir -p ~/Ergasterion
 cd ~/Ergasterion
-git clone https://github.com/d-grigoropoulos/Inchception.git focal
+git clone https://github.com/d-grigoropoulos/focal.git focal
 cd focal
 ```
 
@@ -491,3 +491,7 @@ Adopt the owner-approved [Canon local development root](https://github.com/d-gri
 ## 49. Focal identity migration (2026-12-11)
 
 Owner requested the full rename including file names. Focal is the active application brand; lowercase focal is the Cargo package, binaries, assets and Ergasterion checkout. Historical entries above refer to former Inchception names and are superseded for current commands. Current Mac bundle is target/macos/Focal.app; Windows target/release/focal.exe and focal-launcher.exe; CLI focal-cli. Preserve com.inchception.local bundle identifier, existing local signing configuration and Windows preference/calibration directories. Accept legacy signing environment variable as fallback. Existing artifacts are retained, quit old app before building and update old shortcuts. GitHub repository rename requires repository administration capability; current remote retained until renamed. No version bump, local build, test, or release publication. Source migration verified by inspection; native validation pending.
+
+## 50. macOS compact UI and edge-clipping safety — 0.1.1 (2026-12-11)
+
+Owner approved refinements and reported active-window edges appeared cut off in previous testing. Exact app, scaling and matte state not supplied. Likely source issues: closeEnough tolerance permits edge overlap, and successful AX setters do not guarantee actual size. Fit with six logical points clearance and require actual focused AX frame inside a three-point inset before showing matte; hide overlays while mouse buttons are down, focus is unsupported/unverified, or fit fails. Keep bounded retries, original placement tracking, existing display scope and recovery paths. The 300 ms timer means transient clipping remains possible; shadows are not guaranteed inside AX bounds. Nominal workspace dimensions unchanged. Native compact scrollable panel, larger live preview with centimetres and selected display, single state-aware primary action, advanced display/appearance/save, menu symbol and local Shift-Command-E; retain app list and floating restore. Resolution sizing, global shortcuts and animation deferred; no new multi-monitor work. Bump patch 0.1.0 to 0.1.1, bundle build 2; synchronized Cargo manifest/lock, plist and current docs. GitHub repository now accessible at d-grigoropoulos/focal. No local compilation, runtime tests or distribution performed. Source review only; run macos/README.md acceptance locally. Existing signing ID, storage and bundle identifier retained.

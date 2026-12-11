@@ -190,6 +190,10 @@ final class WorkspacePreview: NSView {
     }
 }
 
+final class FlippedDocument: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class SettingsCard: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -260,7 +264,6 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private let status = NSTextField(wrappingLabelWithString: "Choose the 42-inch display and allow Accessibility access.")
     private let preview = NSTextField(wrappingLabelWithString: "42″ → 32″ · 76.19% of display width and height")
     private let start = NSButton(title: "Enable workspace", target: nil, action: nil)
-    private let restore = NSButton(title: "Restore", target: nil, action: nil)
     private let permission = NSButton(title: "Grant Accessibility access", target: nil, action: nil)
     private let diagram = WorkspacePreview()
     private var advancedPanel: NSView?
@@ -272,7 +275,6 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private let accessStatus = NSTextField(wrappingLabelWithString: "")
     private let workspaceStatus = NSTextField(labelWithString: "Workspace off")
     private var saveButton: NSButton?
-    private var previewButton: NSButton?
     private var appListTimer: Timer?
     private let menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var screenIDs: [CGDirectDisplayID] = []
@@ -282,6 +284,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private var activeAXRegion = CGRect.zero
     private var saved: [SavedWindow] = []
     private var overlays: [MattePanel] = []
+    private var matteVisible = false
+    private var toggleMenuItem: NSMenuItem?
     private var restorePanel: MattePanel?
     private var timer: Timer?
     private var spaceObserver: NSObjectProtocol?
@@ -320,7 +324,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             let stack = NSStackView(views: views)
             stack.orientation = .vertical
             stack.alignment = .leading
-            stack.spacing = 12
+            stack.spacing = 8
             return stack
         }
         func card(_ content: NSStackView) -> SettingsCard {
@@ -342,7 +346,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         logo.imageScaling = .scaleProportionallyUpOrDown
         logo.widthAnchor.constraint(equalToConstant: 40).isActive = true
         logo.heightAnchor.constraint(equalToConstant: 40).isActive = true
-        let headerText = column([header, subtitle])
+        let version = NSTextField(labelWithString: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+        version.font = .systemFont(ofSize: 11)
+        version.textColor = .secondaryLabelColor
+        let identityRow = NSStackView(views: [header, version])
+        identityRow.orientation = .horizontal
+        identityRow.alignment = .firstBaseline
+        identityRow.spacing = 6
+        let headerText = column([identityRow, subtitle])
         headerText.spacing = 2
         appearancePicker.addItems(withTitles: ["System", "Light", "Dark"])
         let savedAppearance = defaults.string(forKey: "appearance") ?? "System"
@@ -354,7 +365,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         appearanceLabel.textColor = .secondaryLabelColor
         let headerSpacer = NSView()
         headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let brandedHeader = NSStackView(views: [logo, headerText, headerSpacer, appearanceLabel, appearancePicker])
+        let brandedHeader = NSStackView(views: [logo, headerText, headerSpacer])
         brandedHeader.orientation = .horizontal
         brandedHeader.alignment = .centerY
         brandedHeader.spacing = 12
@@ -365,7 +376,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         matteRow.alignment = .centerY
         matteRow.spacing = 12
         let grid = NSGridView(views: [
-            [NSTextField(labelWithString: "Display"), displays],
+
             [NSTextField(labelWithString: "Physical display (inches)"), physical],
             [NSTextField(labelWithString: "Desired size (inches)"), desired]
         ])
@@ -374,34 +385,34 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         displays.widthAnchor.constraint(greaterThanOrEqualToConstant: 170).isActive = true
         physical.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
         let save = NSButton(title: "Save as default", target: self, action: #selector(saveDefaults))
-        let refreshPreview = NSButton(title: "Preview", target: self, action: #selector(updatePreview))
         let refreshApps = NSButton(title: "Refresh", target: self, action: #selector(refreshApplicationList))
         saveButton = save
-        previewButton = refreshPreview
         physical.setAccessibilityLabel("Physical display in inches")
         desired.setAccessibilityLabel("Desired workspace size in inches")
         displays.setAccessibilityLabel("Display")
-        for button in [start, restore, permission, save, refreshPreview, refreshApps] { button.bezelStyle = .rounded; button.target = self }
-        start.action = #selector(enable)
-        restore.action = #selector(restoreAll)
+        for button in [start, permission, save, refreshApps] { button.bezelStyle = .rounded; button.target = self }
+        start.action = #selector(toggleWorkspace)
         permission.action = #selector(grantAccess)
-        let settingsButtons = NSStackView(views: [save, refreshPreview])
-        settingsButtons.orientation = .horizontal
-        let controlsButtons = NSStackView(views: [start, restore])
-        controlsButtons.orientation = .horizontal
         let workspaceHelp = NSTextField(wrappingLabelWithString: "Focused windows are confined on mouse release. Native fullscreen Spaces are excluded.")
         workspaceHelp.textColor = .secondaryLabelColor
-        diagram.heightAnchor.constraint(equalToConstant: 125).isActive = true
+        diagram.heightAnchor.constraint(equalToConstant: 156).isActive = true
         workspaceStatus.textColor = .secondaryLabelColor
-        let left = column([heading("Workspace"), grid, diagram, preview, settingsButtons, controlsButtons,
-                           matteRow, workspaceStatus, workspaceHelp])
+        let left = column([heading("Workspace"), diagram, preview, grid, matteRow, workspaceStatus, start])
+        start.controlSize = .large
+        start.widthAnchor.constraint(equalTo: left.widthAnchor).isActive = true
         start.keyEquivalent = "\r"
         advancedButton.target = self
         advancedButton.action = #selector(toggleAdvanced)
         advancedButton.bezelStyle = .rounded
         let advancedHelp = NSTextField(wrappingLabelWithString: "Focal uses macOS Accessibility to move and resize ordinary windows. No screen recording or display driver is required.")
         advancedHelp.textColor = .secondaryLabelColor
-        let advancedContent = column([advancedHelp])
+        let displayRow = NSStackView(views: [NSTextField(labelWithString: "Display"), displays])
+        displayRow.orientation = .horizontal
+        displayRow.alignment = .centerY
+        let appearanceRow = NSStackView(views: [appearanceLabel, appearancePicker])
+        appearanceRow.orientation = .horizontal
+        appearanceRow.alignment = .centerY
+        let advancedContent = column([displayRow, appearanceRow, save, workspaceHelp, advancedHelp])
         let advanced = card(advancedContent)
         advancedPanel = advanced
         advanced.isHidden = true
@@ -439,18 +450,25 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         columns.orientation = .horizontal
         columns.alignment = .top
         columns.distribution = .fillEqually
-        columns.spacing = 28
+        columns.spacing = 16
         let stack = column([brandedHeader, accessCard, columns, advancedButton, advanced, status])
-        stack.spacing = 14
+        stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        controls.contentView = content
+        let viewport = NSScrollView()
+        viewport.hasVerticalScroller = true
+        viewport.autohidesScrollers = true
+        viewport.drawsBackground = false
+        let content = FlippedDocument()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        viewport.documentView = content
+        controls.contentView = viewport
         content.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+            content.widthAnchor.constraint(equalTo: viewport.contentView.widthAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
             columns.widthAnchor.constraint(equalTo: stack.widthAnchor),
             accessCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
             accessRow.widthAnchor.constraint(equalTo: accessCard.widthAnchor, constant: -28),
@@ -461,11 +479,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             advancedButton.widthAnchor.constraint(equalTo: stack.widthAnchor),
             advanced.widthAnchor.constraint(equalTo: stack.widthAnchor),
             appsHelp.widthAnchor.constraint(equalTo: right.widthAnchor),
-            workspaceHelp.widthAnchor.constraint(equalTo: left.widthAnchor),
+            workspaceHelp.widthAnchor.constraint(equalTo: advancedContent.widthAnchor),
             preview.widthAnchor.constraint(equalTo: left.widthAnchor),
             status.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
-        controls.setContentSize(NSSize(width: 880, height: 700))
+        let available = NSScreen.main?.visibleFrame.size ?? NSSize(width: 840, height: 640)
+        controls.setContentSize(NSSize(width: min(840, max(620, available.width - 32)),
+                                       height: min(610, max(320, available.height - 70))))
         refreshApplicationList()
         appListTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             guard let self = self, self.controls.isVisible, !self.controls.isMiniaturized else { return }
@@ -484,8 +504,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         controls.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        menuItem.button?.title = "▣"
+        updateMenuStatus()
         let menu = NSMenu()
+        let toggle = NSMenuItem(title: "Enable workspace", action: #selector(toggleWorkspace), keyEquivalent: "")
+        toggle.target = self
+        menu.addItem(toggle)
+        toggleMenuItem = toggle
         for (label, action) in [("Show Focal", #selector(showControls)),
                                 ("Restore workspace", #selector(restoreAll)),
                                 ("Quit Focal", #selector(quit))] {
@@ -499,6 +523,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
         let quitItem = NSMenuItem(title: "Quit Focal", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let toggleCommand = NSMenuItem(title: "Toggle workspace", action: #selector(toggleWorkspace), keyEquivalent: "e")
+        toggleCommand.keyEquivalentModifierMask = [.command, .shift]
+        toggleCommand.target = self
+        appMenu.addItem(toggleCommand)
         appMenu.addItem(quitItem)
         appItem.submenu = appMenu
         NSApp.mainMenu = mainMenu
@@ -536,14 +564,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         guard let panel = advancedPanel else { return }
         panel.isHidden.toggle()
         advancedButton.title = panel.isHidden ? "Advanced display settings  ▸" : "Advanced display settings  ▾"
-        // Leave enough space for the optional explanatory card.
-        let old = controls.frame
-        let height: CGFloat = panel.isHidden ? 700 : 790
-        let available = (controls.screen ?? NSScreen.main)?.visibleFrame.height ?? height
-        let contentHeight = min(height, max(700, available - 40))
-        controls.setContentSize(NSSize(width: 880, height: contentHeight))
-        let updated = controls.frame
-        controls.setFrameOrigin(NSPoint(x: old.minX, y: old.maxY - updated.height))
+        controls.contentView?.layoutSubtreeIfNeeded()
     }
 
     @objc func refreshApplicationList() {
@@ -589,7 +610,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         accessStatus.textColor = trusted ? .secondaryLabelColor : .systemOrange
         permission.isEnabled = !trusted
         permission.title = trusted ? "Access granted" : "Open Accessibility settings"
-        start.isEnabled = trusted && !running && saved.isEmpty
+        start.isEnabled = running || !saved.isEmpty || trusted
+        toggleMenuItem?.isEnabled = start.isEnabled
     }
 
     @objc func saveDefaults() {
@@ -636,13 +658,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
 
     private func updateControls() {
         let locked = running || !saved.isEmpty
-        start.isEnabled = !locked
-        restore.isEnabled = locked
-        start.title = running ? "Workspace active" : "Enable workspace"
-        restore.title = !running && !saved.isEmpty ? "Retry restore" : "Restore"
+        start.title = running ? "Restore workspace" : !saved.isEmpty ? "Retry restore" : "Enable workspace"
+        toggleMenuItem?.title = start.title
+        updateMenuStatus()
         workspaceStatus.stringValue = running ? "Workspace on" : saved.isEmpty ? "Workspace off" : "Restoration pending"
         saveButton?.isEnabled = !locked
-        previewButton?.isEnabled = !locked
         refreshAccessStatus()
         displays.isEnabled = !locked
         physical.isEnabled = !locked
@@ -683,7 +703,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             let ph = Int((Double(CGDisplayPixelsHigh(id)) * ratio).rounded())
             return "\n≈ \(pw) × \(ph) display pixels (reported mode)"
         } ?? ""
-        preview.stringValue = "\(w) × \(h) logical points · \(String(format: "%.1f", ratio * ratio * 100))% of display area" + pixels
+        let aspect = Double(screen.frame.width / screen.frame.height)
+        let heightCM = target * 2.54 / sqrt(1 + aspect * aspect)
+        let widthCM = heightCM * aspect
+        preview.stringValue = screen.localizedName + "\n" + String(format: "%.1f × %.1f cm · %.1f%% of display area", widthCM, heightCM, ratio * ratio * 100) + "\n\(w) × \(h) logical points" + pixels
         let region = CGRect(x: screen.frame.minX + CGFloat(floor((screen.frame.width - CGFloat(w)) / 2)),
                             y: screen.frame.maxY - CGFloat(floor((screen.frame.height - CGFloat(h)) / 2)) - CGFloat(h),
                             width: CGFloat(w), height: CGFloat(h))
@@ -714,6 +737,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     }
 
     @objc func quit() { NSApp.terminate(nil) }
+
+    private func updateMenuStatus() {
+        let description = running ? "Focal: workspace active" : saved.isEmpty ? "Focal: workspace off" : "Focal: restoration pending"
+        if let button = menuItem.button {
+            button.image = NSImage(systemSymbolName: running ? "rectangle.inset.filled" : "rectangle", accessibilityDescription: description)
+            button.image?.isTemplate = true
+            button.title = button.image == nil ? (running ? "▣" : "□") : ""
+            button.toolTip = description
+            button.setAccessibilityLabel(description)
+        }
+    }
+
+    @objc func toggleWorkspace() {
+        if running || !saved.isEmpty { restoreAll() } else { enable() }
+    }
 
     @objc func enable() {
         guard !running, saved.isEmpty else { return }
@@ -770,8 +808,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         ]
         for frame in strips where frame.width > 0 && frame.height > 0 {
             let overlay = panel(frame, clickThrough: true)
-            overlay.orderFrontRegardless()
+            // Show only after verifying the focused window fits.
             overlays.append(overlay)
+        }
+    }
+
+    private func setMatteVisible(_ visible: Bool) {
+        guard visible != matteVisible, !overlays.isEmpty else { return }
+        matteVisible = visible
+        for overlay in overlays {
+            if visible { overlay.orderFrontRegardless() } else { overlay.orderOut(nil) }
         }
     }
 
@@ -807,32 +853,41 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         }
         if let panel = restorePanel, !panel.isVisible { panel.orderFrontRegardless() }
         // Avoid interfering with dragging, resizing, or clicks.
-        guard NSEvent.pressedMouseButtons == 0 else { return }
+        guard NSEvent.pressedMouseButtons == 0 else { setMatteVisible(false); return }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              app.activationPolicy == .regular, !app.isTerminated else { return }
+              app.activationPolicy == .regular, !app.isTerminated else { setMatteVisible(false); return }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.15)
-        guard let element = axElement(axValue(root, kAXFocusedWindowAttribute)) else { return }
+        guard let element = axElement(axValue(root, kAXFocusedWindowAttribute)) else { setMatteVisible(false); return }
         AXUIElementSetMessagingTimeout(element, 0.15)
         guard (axValue(element, kAXRoleAttribute) as? String) == kAXWindowRole,
               (axValue(element, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
               !boolAttr(element, kAXMinimizedAttribute),
               !boolAttr(element, "AXFullScreen"),
               settable(element, kAXPositionAttribute), settable(element, kAXSizeAttribute),
-              let current = frameOf(element) else { return }
+              let current = frameOf(element) else { setMatteVisible(false); return }
         // Restrict changes to the chosen display, based on the window center.
         let center = CGPoint(x: current.midX, y: current.midY)
-        guard axRect(screen.frame).contains(center) else { return }
+        guard axRect(screen.frame).contains(center) else { setMatteVisible(false); return }
         saved.removeAll { $0.app.isTerminated }
-        let next = clampFrame(current, to: activeAXRegion)
-        if closeEnough(current, next) {
+        // Fit with a six-point clearance; verify at least three points remain.
+        let fitRegion = activeAXRegion.insetBy(dx: 6, dy: 6)
+        let safeRegion = activeAXRegion.insetBy(dx: 3, dy: 3)
+        guard activeAXRegion.width > 12, activeAXRegion.height > 12 else {
+            setMatteVisible(false); report("Workspace is too small to fit safely."); return
+        }
+        let next = clampFrame(current, to: fitRegion)
+        if safeRegion.contains(current) {
             if let entry = saved.first(where: { CFEqual($0.element, element) && $0.app.processIdentifier == app.processIdentifier }) {
                 entry.attempts = 0
                 entry.blocked = false
             }
+            setMatteVisible(true)
+            report("Workspace active · \(saved.count) tracked window(s).")
             return
         }
+        setMatteVisible(false)
         let entry: SavedWindow
         if let existing = saved.first(where: { $0.app.processIdentifier == app.processIdentifier && CFEqual($0.element, element) }) {
             entry = existing
@@ -841,13 +896,23 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             entry = SavedWindow(app: app, element: element, original: current)
             saved.append(entry)
         }
-        guard entry.valid, !entry.blocked, Date().timeIntervalSince(entry.lastAttempt) >= 0.7 else { return }
+        guard entry.valid, !entry.blocked, Date().timeIntervalSince(entry.lastAttempt) >= 0.7 else {
+            if entry.blocked { report("Window cannot fit safely; matte paused. Restore remains available.") }
+            return
+        }
         entry.lastAttempt = Date()
         entry.attempts += 1
-        let success = setFrame(element, next)
-        if entry.attempts >= 3 { entry.blocked = true }
-        report(success ? "Workspace active · \(saved.count) tracked window(s)."
-                       : "Window resisted resizing; retries are bounded. Restore remains available.")
+        _ = setFrame(element, next)
+        // AX setters can succeed even when a minimum size prevents fitting.
+        if let actual = frameOf(element), safeRegion.contains(actual) {
+            entry.attempts = 0
+            entry.blocked = false
+            setMatteVisible(true)
+            report("Workspace active · \(saved.count) tracked window(s).")
+        } else {
+            if entry.attempts >= 3 { entry.blocked = true }
+            report("Window does not fit safely; matte paused. Restore remains available.")
+        }
     }
 
     @objc func restoreAll() { stop(reason: "Workspace off.", reveal: true) }
@@ -860,6 +925,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         restorePanel = nil
         for overlay in overlays { overlay.close() }
         overlays.removeAll()
+        matteVisible = false
         activeID = nil
         var failed: [SavedWindow] = []
         for entry in saved {
@@ -881,7 +947,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         saved = failed
         updateControls()
         if failed.isEmpty { report(reason) }
-        else { report("\(reason) \(failed.count) window(s) still need restoration. Click Restore to retry.") }
+        else { report("\(reason) \(failed.count) window(s) still need restoration. Click Retry restore.") }
         updatePreview()
         if reveal { showControls() }
     }

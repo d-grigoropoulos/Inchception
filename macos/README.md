@@ -12,7 +12,7 @@ Requirements: macOS 12 or later, Git, Rust stable (1.85+), and Xcode Command Lin
 xcode-select --install  # only if not installed
 mkdir -p ~/Ergasterion
 cd ~/Ergasterion
-git clone https://github.com/d-grigoropoulos/Inchception.git focal
+git clone https://github.com/d-grigoropoulos/focal.git focal
 cd focal
 bash macos/setup-signing.sh  # list valid identities; follow setup below
 # bash macos/setup-signing.sh FINGERPRINT
@@ -62,3 +62,7 @@ After switching signing identity, quit the app, remove only its stale Accessibil
 ## Focal migration
 
 Formerly Inchception. Existing checkouts keep their Git history and remote; use the lowercase `focal` directory under Ergasterion. Quit both old and new applications before rebuilding. The old bundle/executables are not automatically deleted; launch the new Focal artifact and update shortcuts. Bundle identifier and legacy local preference/signing storage remain unchanged for compatibility. The bundle path change may require one-time Accessibility reapproval. No new native validation yet.
+
+## Local acceptance — 0.1.1
+
+Current source candidate, not locally verified. Use the existing signed build command. Verify a 42-inch to 32-inch region and correct centimetre/point/pixel preview; check compact layout and scroll access to advanced settings on the MacBook Air. Check the single Enable/Restore action and menu-bar state, and Shift-Command-E while Focal is focused (not a global shortcut). Test Finder, Safari and a window with a minimum size larger than the workspace. With matte off, drag and resize each edge; confirm full title bar and borders stay visible. Repeat with matte on. After mouse release, verify all edges, including corners, remain visible; if the app resists fitting, the matte must stay off rather than obscure content. Check application switching, unsupported windows, permission changes and restore of original placements. The 6-point fit clearance (3-point strict verification clearance) does not change the nominal physical workspace. Matte safety is based on the focused AX frame sampled by the existing 300 ms timer; transient clipping between samples and window shadows may still occur. Report app, display scaling and matte state if clipping persists. No animations or new sizing modes in this pass.
