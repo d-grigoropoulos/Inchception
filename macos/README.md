@@ -10,10 +10,10 @@ Requirements: macOS 12 or later, Git, Rust stable (1.85+), and Xcode Command Lin
 
 ```sh
 xcode-select --install  # only if not installed
-mkdir -p ~/Development
-cd ~/Development
-git clone https://github.com/d-grigoropoulos/Inchception.git
-cd Inchception
+mkdir -p ~/Ergasterion
+cd ~/Ergasterion
+git clone https://github.com/d-grigoropoulos/Inchception.git focal
+cd focal
 bash macos/setup-signing.sh  # list valid identities; follow setup below
 # bash macos/setup-signing.sh FINGERPRINT
 bash macos/build.sh
