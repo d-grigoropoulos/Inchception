@@ -154,6 +154,7 @@ final class SavedWindow {
 }
 
 final class MattePanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
@@ -164,10 +165,14 @@ final class WorkspacePreview: NSView {
     var fraction: CGFloat = 0 { didSet { needsDisplay = true } }
     var heightFraction: CGFloat = 0 { didSet { needsDisplay = true } }
     var diagonalLabel: String = "" { didSet { needsDisplay = true } }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard aspect > 0, fraction > 0, fraction <= 1, heightFraction > 0, heightFraction <= 1 else { return }
+        guard aspect > 0 else { return }
         let available = bounds.insetBy(dx: 4, dy: 4)
         guard available.width > 0, available.height > 0 else { return }
         let width = min(available.width, available.height * aspect)
@@ -175,7 +180,10 @@ final class WorkspacePreview: NSView {
         let outer = NSRect(x: available.midX - width/2, y: available.midY - height/2, width: width, height: height)
         NSColor(red: 8/255, green: 9/255, blue: 11/255, alpha: 1).setFill()
         NSBezierPath(roundedRect: outer, xRadius: 5, yRadius: 5).fill()
+        guard fraction > 0, fraction <= 1, heightFraction > 0, heightFraction <= 1 else { return }
         let inner = outer.insetBy(dx: width * (1-fraction)/2, dy: height * (1-heightFraction)/2)
+        NSColor(srgbRed: 0.22, green: 0.25, blue: 0.28, alpha: 1).setFill()
+        NSBezierPath(roundedRect: inner, xRadius: 1, yRadius: 1).fill()
         NSColor(red: 0, green: 220/255, blue: 233/255, alpha: 1).setStroke()
         let line = NSBezierPath(roundedRect: inner, xRadius: 1, yRadius: 1)
         line.lineWidth = 1.5
@@ -191,16 +199,36 @@ final class WorkspacePreview: NSView {
     }
 }
 
+func surfaceColor(_ appearance: NSAppearance, light: UInt32, dark: UInt32) -> NSColor {
+    let value = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+    return NSColor(srgbRed: CGFloat((value >> 16) & 255) / 255,
+                   green: CGFloat((value >> 8) & 255) / 255,
+                   blue: CGFloat(value & 255) / 255, alpha: 1)
+}
+
 final class FlippedDocument: NSView {
     override var isFlipped: Bool { true }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        surfaceColor(effectiveAppearance, light: 0xF4F5F7, dark: 0x181818).setFill()
+        NSBezierPath(rect: dirtyRect).fill()
+    }
 }
 
 final class SettingsCard: NSView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlBackgroundColor.setFill()
+        surfaceColor(effectiveAppearance, light: 0xFCFCFD, dark: 0x212121).setFill()
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
         path.fill()
-        NSColor.separatorColor.setStroke()
+        surfaceColor(effectiveAppearance, light: 0xDADCE0, dark: 0x363636).setStroke()
         path.lineWidth = 1
         path.stroke()
     }
@@ -290,6 +318,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private var saved: [SavedWindow] = []
     private var overlays: [MattePanel] = []
     private var matteVisible = false
+    private var matteGeometryValid = true
+    private var expectedMatteFrames: [CGRect] = []
     private var toggleMenuItem: NSMenuItem?
     private var matteMenuItem: NSMenuItem?
     private var statusMenuItem: NSMenuItem?
@@ -318,6 +348,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         resolution.setAccessibilityLabel("Workspace width and height in logical points")
         resolution.stringValue = defaults.string(forKey: "logicalResolution") ?? "1280 × 720"
         for field in [physical, desired, resolution] {
+            field.isContinuous = true
             field.isEditable = true
             field.completes = false
             field.numberOfVisibleItems = 12
@@ -419,6 +450,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let workspaceHelp = NSTextField(wrappingLabelWithString: "Focused windows are confined on mouse release. Native fullscreen Spaces are excluded.")
         workspaceHelp.textColor = .secondaryLabelColor
         diagram.heightAnchor.constraint(equalToConstant: 156).isActive = true
+        diagram.setAccessibilityLabel("Workspace geometry preview")
+        preview.maximumNumberOfLines = 0
+        preview.setContentCompressionResistancePriority(.required, for: .vertical)
         workspaceStatus.textColor = .secondaryLabelColor
         let left = column([heading("Workspace"), diagram, preview, grid, matteRow, workspaceStatus, start])
         start.controlSize = .large
@@ -525,6 +559,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         desired.action = #selector(updatePreview)
         resolution.target = self
         resolution.action = #selector(updatePreview)
+        changeAppearance()
         updatePreview()
         controls.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -593,13 +628,20 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
 
     @objc func changeAppearance() {
         let choice = appearancePicker.titleOfSelectedItem ?? "System"
+        let appearance: NSAppearance?
         switch choice {
-        case "Light": NSApp.appearance = NSAppearance(named: .aqua)
-        case "Dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-        default: NSApp.appearance = nil
+        case "Light": appearance = NSAppearance(named: .aqua)
+        case "Dark": appearance = NSAppearance(named: .darkAqua)
+        default: appearance = nil
         }
+        NSApp.appearance = appearance
+        controls?.appearance = appearance
         defaults.set(choice, forKey: "appearance")
-        controls?.contentView?.needsDisplay = true
+        func redraw(_ view: NSView) {
+            view.needsDisplay = true
+            for child in view.subviews { redraw(child) }
+        }
+        if let root = controls?.contentView { redraw(root) }
         appList.reloadData()
     }
 
@@ -657,10 +699,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         toggleMenuItem?.isEnabled = start.isEnabled
     }
 
+    private func inputText(_ field: NSComboBox) -> String {
+        field.currentEditor()?.string ?? field.stringValue
+    }
+
     private var resolutionMode: Bool { sizingMode.indexOfSelectedItem == 1 }
 
     private func configuredRegion(_ screen: NSScreen, verify: Bool) throws -> CGRect {
-        guard let host = Double(physical.stringValue), host.isFinite, host >= 1, host <= 300 else {
+        guard let host = Double(inputText(physical)), host.isFinite, host >= 1, host <= 300 else {
             throw PrototypeError.message("Enter a valid physical display size (1–300 inches).")
         }
         let hostWidth = Int(screen.frame.width.rounded())
@@ -669,7 +715,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let height: Int
         var target = 0.0
         if resolutionMode {
-            let parts = resolution.stringValue.lowercased().replacingOccurrences(of: "×", with: "x").split(separator: "x", omittingEmptySubsequences: false)
+            let parts = inputText(resolution).lowercased().replacingOccurrences(of: "×", with: "x").split(separator: "x", omittingEmptySubsequences: false)
             guard parts.count == 2,
                   let w = Int(parts[0].trimmingCharacters(in: .whitespacesAndNewlines)),
                   let h = Int(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) else {
@@ -678,7 +724,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             width = w
             height = h
         } else {
-            guard let inches = Double(desired.stringValue), inches.isFinite, inches >= 1, inches < host else {
+            guard let inches = Double(inputText(desired)), inches.isFinite, inches >= 1, inches < host else {
                 throw PrototypeError.message("Enter a target smaller than the physical display.")
             }
             target = inches
@@ -704,10 +750,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     }
 
     private func persistSettings(_ id: CGDirectDisplayID) {
-        defaults.set(physical.stringValue, forKey: "physical")
-        defaults.set(desired.stringValue, forKey: "target")
+        defaults.set(inputText(physical), forKey: "physical")
+        defaults.set(inputText(desired), forKey: "target")
         defaults.set(resolutionMode ? "resolution" : "inches", forKey: "sizingMode")
-        defaults.set(resolution.stringValue, forKey: "logicalResolution")
+        defaults.set(inputText(resolution), forKey: "logicalResolution")
         defaults.set(id, forKey: "display")
         defaults.set(matteOption.state == .on, forKey: "matte")
     }
@@ -776,7 +822,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         if let value = field.objectValueOfSelectedItem as? String {
             field.stringValue = value
         }
-        updatePreview()
+        DispatchQueue.main.async { [weak self] in self?.updatePreview() }
     }
 
     @objc func updatePreview() {
@@ -785,9 +831,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         sizingGrid?.row(at: 3).isHidden = !resolutionMode
         desired.isEnabled = saved.isEmpty && !resolutionMode
         resolution.isEnabled = saved.isEmpty && resolutionMode
-        defer { refreshAccessStatus() }
+        defer {
+            diagram.needsDisplay = true
+            preview.invalidateIntrinsicContentSize()
+            controls.contentView?.needsLayout = true
+            refreshAccessStatus()
+        }
         do {
-            guard let screen = chosenScreen(), let host = Double(physical.stringValue) else {
+            guard let screen = chosenScreen(), let host = Double(inputText(physical)) else {
                 throw PrototypeError.message("Select a display and enter its physical size.")
             }
             let region = try configuredRegion(screen, verify: false)
@@ -895,20 +946,28 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         panel.isOpaque = true
         panel.hasShadow = false
         panel.ignoresMouseEvents = clickThrough
+        panel.setFrame(frame, display: false)
         return panel
     }
 
     private func createMatte(_ host: CGRect, _ region: CGRect) {
-        let strips = [
+        expectedMatteFrames = [
             CGRect(x: host.minX, y: region.maxY, width: host.width, height: host.maxY - region.maxY),
             CGRect(x: host.minX, y: host.minY, width: host.width, height: region.minY - host.minY),
             CGRect(x: host.minX, y: region.minY, width: region.minX - host.minX, height: region.height),
             CGRect(x: region.maxX, y: region.minY, width: host.maxX - region.maxX, height: region.height)
-        ]
-        for frame in strips where frame.width > 0 && frame.height > 0 {
-            let overlay = panel(frame, clickThrough: true)
-            // Show only after verifying the focused window fits.
-            overlays.append(overlay)
+        ].filter { $0.width > 0 && $0.height > 0 }
+        for frame in expectedMatteFrames { overlays.append(panel(frame, clickThrough: true)) }
+        matteGeometryValid = validateMatteFrames()
+    }
+
+    private func validateMatteFrames() -> Bool {
+        guard !overlays.isEmpty, overlays.count == expectedMatteFrames.count else { return false }
+        return zip(overlays, expectedMatteFrames).allSatisfy { pair in
+            let actual = pair.0.frame
+            let overlap = actual.intersection(activeRegion)
+            return actual == pair.1 && activeFrame.contains(actual) &&
+                (overlap.isNull || overlap.width <= 0 || overlap.height <= 0)
         }
     }
 
@@ -918,6 +977,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         guard running else { return }
         sessionMatte = matteOption.state == .on
         if sessionMatte {
+            if !matteGeometryValid {
+                for overlay in overlays { overlay.close() }
+                overlays.removeAll()
+                expectedMatteFrames.removeAll()
+            }
             if overlays.isEmpty { createMatte(activeFrame, activeRegion) }
             // The next verified focused-window frame may show the matte.
         } else {
@@ -937,6 +1001,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         matteMenuItem?.title = sessionMatte ? "Hide matte" : "Show matte"
         let label = !running ? (saved.isEmpty ? "Workspace off" : "Restoration pending")
             : !sessionMatte ? "Workspace on · matte off"
+            : !matteGeometryValid ? "Workspace on · matte geometry blocked"
             : matteVisible ? "Workspace on · matte visible" : "Workspace on · matte paused"
         if workspaceStatus.stringValue != label { workspaceStatus.stringValue = label }
         if statusMenuItem?.title != label { statusMenuItem?.title = label }
@@ -944,11 +1009,21 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     }
 
     private func setMatteVisible(_ requested: Bool) {
-        let visible = requested && sessionMatte
-        guard visible != matteVisible, !overlays.isEmpty else { return }
-        matteVisible = visible
-        for overlay in overlays {
-            if visible { overlay.orderFrontRegardless() } else { overlay.orderOut(nil) }
+        if requested && sessionMatte && matteGeometryValid {
+            matteGeometryValid = validateMatteFrames()
+        }
+        let visible = requested && sessionMatte && matteGeometryValid
+        if visible != matteVisible {
+            if visible {
+                for overlay in overlays { overlay.orderFrontRegardless() }
+                matteGeometryValid = validateMatteFrames()
+                if !matteGeometryValid {
+                    for overlay in overlays { overlay.orderOut(nil) }
+                }
+            } else {
+                for overlay in overlays { overlay.orderOut(nil) }
+            }
+            matteVisible = visible && matteGeometryValid
         }
         updateMatteStatus()
     }
@@ -974,7 +1049,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         button.frame = CGRect(x: 0, y: 0, width: w, height: h)
         popup.contentView = NSView(frame: CGRect(x: 0, y: 0, width: w, height: h))
         popup.contentView?.addSubview(button)
+        guard popup.frame == frame else { popup.close(); return }
         popup.orderFrontRegardless()
+        if popup.frame != frame { popup.close(); return }
         restorePanel = popup
     }
 
@@ -1008,9 +1085,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         guard axRect(screen.frame).contains(center) else { setMatteVisible(false); return }
         saved.removeAll { $0.app.isTerminated }
         // Fit with a six-point clearance; verify at least three points remain.
-        let fitRegion = activeAXRegion.insetBy(dx: 6, dy: 6)
-        let safeRegion = activeAXRegion.insetBy(dx: 3, dy: 3)
-        guard activeAXRegion.width > 12, activeAXRegion.height > 12 else {
+        let fitRegion = activeAXRegion.insetBy(dx: sessionMatte ? 12 : 6, dy: sessionMatte ? 12 : 6)
+        let safeRegion = activeAXRegion.insetBy(dx: sessionMatte ? 8 : 3, dy: sessionMatte ? 8 : 3)
+        guard activeAXRegion.width > 24, activeAXRegion.height > 24 else {
             setMatteVisible(false); report("Workspace is too small to fit safely."); return
         }
         let next = clampFrame(current, to: fitRegion)
@@ -1020,7 +1097,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
                 entry.blocked = false
             }
             setMatteVisible(true)
-            report("Workspace active · \(saved.count) tracked window(s).")
+            report(matteGeometryValid || !sessionMatte ? "Workspace active · \(saved.count) tracked window(s)." : "Matte blocked: actual overlay bounds differ from the workspace.")
             return
         }
         setMatteVisible(false)
@@ -1050,7 +1127,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             entry.attempts = 0
             entry.blocked = false
             setMatteVisible(true)
-            report("Workspace active · \(saved.count) tracked window(s).")
+            report(matteGeometryValid || !sessionMatte ? "Workspace active · \(saved.count) tracked window(s)." : "Matte blocked: actual overlay bounds differ from the workspace.")
         } else {
             if entry.attempts >= 3 { entry.blocked = true }
             report("Window does not fit safely; matte paused. Restore remains available.")
@@ -1067,6 +1144,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         restorePanel = nil
         for overlay in overlays { overlay.close() }
         overlays.removeAll()
+        expectedMatteFrames.removeAll()
+        matteGeometryValid = true
         matteVisible = false
         sessionMatte = false
         matteOption.state = defaults.bool(forKey: "matte") ? .on : .off

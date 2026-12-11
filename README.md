@@ -215,16 +215,18 @@ Multi-monitor enhancements and remaining Windows acceptance tests are deferred. 
 
 Formerly Inchception. Existing checkouts keep their Git history and remote; use the lowercase `focal` directory under Ergasterion. Quit both old and new applications before rebuilding. The old bundle/executables are not automatically deleted; launch the new Focal artifact and update shortcuts. Bundle identifier and legacy local preference/signing storage remain unchanged for compatibility. The bundle path change may require one-time Accessibility reapproval. No new native validation yet.
 
-## Current source candidate — 0.2.1
+## Current source candidate — 0.2.2
 
-macOS-first focused refinements: live physical-size preview, compact scrollable native controls, one Enable/Restore action, advanced display and appearance settings, native menu-bar state, and safer edge containment. Six-point fitting clearance; actual AX frame must retain at least three points of clearance before opaque matte is shown. Matte is temporarily hidden during mouse interaction and if a focused window cannot be verified or fitted. No new multi-monitor behavior. Last verified native build revision is not established; no released 0.2.1 binary or native test result is claimed. See [macOS acceptance](macos/README.md#consolidated-macos-acceptance--021).
+macOS-first focused refinements: live physical-size preview, compact scrollable native controls, one Enable/Restore action, advanced display and appearance settings, native menu-bar state, and safer edge containment. Six-point fitting clearance; actual AX frame must retain at least three points of clearance before opaque matte is shown. Matte is temporarily hidden during mouse interaction and if a focused window cannot be verified or fitted. No new multi-monitor behavior. Last verified native build revision is not established; no released 0.2.2 binary or native test result is claimed. See [macOS acceptance](macos/README.md#consolidated-macos-acceptance--022).
 
-## macOS 0.2.1 source candidate
+## macOS 0.2.2 source candidate
 
-Choose inches or logical resolution presets/custom width × height. Live preview shows physical estimates and reported display-mode pixels separately; the Rust helper verifies exact workspace geometry before activation. Matte pauses for unverified frames and on app switches; the floating Restore button never intentionally overlaps the workspace. Native build and acceptance pending; see [macOS consolidated acceptance](macos/README.md#consolidated-macos-acceptance--021).
+Choose inches or logical resolution presets/custom width × height. Live preview shows physical estimates and reported display-mode pixels separately; the Rust helper verifies exact workspace geometry before activation. Matte pauses for unverified frames and on app switches; the floating Restore button never intentionally overlaps the workspace. Native build and acceptance pending; see [macOS consolidated acceptance](macos/README.md#consolidated-macos-acceptance--022).
 
 The 0.2.1 pre-acceptance correction adds live session-only matte controls, a menu-bar status readout, less restrictive fitting of fixed-size windows, and retention of original placements when AX restoration fails temporarily.
 
 ## Local macOS installation
 
 After selecting a persistent signing identity, quit Focal and run `bash macos/build.sh --install` followed by `open /Applications/Focal.app`. Use the Applications copy for normal use and Accessibility approval. The plain build still produces `target/macos/Focal.app`; `bash macos/install.sh` installs an existing signed build. No upload or automatic privilege escalation. See [macOS instructions](macos/README.md#permanent-installed-location--owner-approved). Local validation pending.
+
+User-reported 0.2.1 macOS acceptance: 11 passed, 3 failed (appearance, preview and persistent matte clipping), 3 skipped. Accessibility was working at the installed path before this report; persistence across relaunch/rebuild remains unverified. See [test results](docs/macos-test-results-2026-12-11.md). The 0.2.2 correction verifies actual matte panel frames, increases matte-only window clearance, explicitly applies window appearance and refreshes the preview from live field-editor values. Native retesting pending; no released binary.

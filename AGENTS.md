@@ -10,7 +10,7 @@ Before project work, read [Canon AGENTS.md](https://github.com/d-grigoropoulos/c
 
 Physical workspace management for Windows and macOS.
 
-**Status:** Native prototypes · **Version:** 0.2.1 source candidate · **Scope:** Personal desktop utility
+**Status:** Native prototypes · **Version:** 0.2.2 source candidate · **Scope:** Personal desktop utility
 
 ## 1. Vision
 
@@ -509,3 +509,7 @@ Owner requested additional advances before consolidated Mac testing. Add session
 ## 53. Permanent macOS installation — 0.2.1 (2026-12-11)
 
 Owner approved `/Applications/Focal.app` as permanent runtime location and explicit install option. Preserve com.inchception.local, configured local signing identity, legacy preference storage and source artifact. Add `macos/build.sh --install` and standalone `macos/install.sh`: reject ad-hoc installation, quit normally first, validate signed identity and bundle, stage copy on destination volume, verify and replace with rollback retention, no automatic sudo or security changes. Owner reports Accessibility still not enabled; cause remains undiagnosed. Direct owner to authorize only installed copy and inspect actual code identity/path; do not modify TCC or claim permission persistence. Build tooling only; no app version increment, native compilation, installation, test or publication from this session.
+
+## 54. macOS acceptance and corrective patch — 0.2.2 (2026-12-11)
+
+Owner reported installed Focal Accessibility working after local troubleshooting; precise tested commit/hardware not supplied. Submitted 0.2.1 acceptance: 11 pass, 3 fail, 3 skip; see docs/macos-test-results-2026-12-11.md. Failed light/dark, live preview and persistent matte clipping; matte-off edge fitting and restore passed. Potential clipping cause AppKit panel repositioning is a hypothesis, not confirmed. Explicit unconstrained borderless frames, validate actual overlays against expected non-overlapping strips before/after ordering and while verifying focus; hide on mismatch, report blocked geometry. Matte-only 12/8 logical-point fit/verification clearance; off unchanged 6/3. Explicit window appearance, effective-appearance redraw and Canon canvas/panels; preview uses active field editor and post-selection redraw, multiline sizing info. Keep signing identity, install path, bundle identifier, existing recovery and platform scope. Patch 0.2.2 bundle build 5; local compile/runtime/retest and persistence pending, no cloud build/test or distribution. Do not reset Accessibility preemptively.

@@ -67,3 +67,7 @@ Inches remain default; logical resolution permits presets/custom dimensions and 
 ## Live matte and restore reliability — 0.2.1
 
 Session-only matte control via the existing switch and status menu; explicit off/visible/paused state, without changing workspace geometry or restoring windows. Only require AX mutability for attributes that need changing, and preserve original frames on uncertain AX restore failures. Native verification pending.
+
+## 0.2.2 corrective macOS pass
+
+Use Canon light canvas and preferred charcoal panel surfaces, native appearance and labels, recursive appearance redraw. Live preview reads current field editor and refreshes after combo selection; keeps host schematic visible for invalid size, fills inner region and allows full multiline dimensions. Matte panels use explicit frames without AppKit's ordinary window constraint, actual frame verification before/after ordering and on subsequent samples; fail open on mismatch. Matte-only 12/8-point fit/verification clearance, original 6/3 off. No new platform scope. Native validation pending.
