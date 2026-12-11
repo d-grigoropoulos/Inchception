@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Inchception — a screen within a screen</title>
-  <desc>Official charcoal-gradient icon: four concentric screen outlines, three white and one cyan, over a neutral dark diagonal gradient. The outer outline centerline spans 82 percent of the 64-unit canvas.</desc>
+  <desc>Official charcoal-gradient icon: four concentric screen outlines, three white and one cyan, over a neutral dark diagonal gradient. The outer outline centerline spans 76 percent of the 63-unit background tile.</desc>
   <defs>
     <linearGradient id="charcoal" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="64" color-interpolation="sRGB">
       <stop offset="0" stop-color="#34383e"/>
@@ -9,9 +9,9 @@
   </defs>
   <rect x="0.5" y="0.5" width="63" height="63" rx="9.6" fill="url(#charcoal)"/>
   <g fill="none" stroke="#eeeeee" stroke-width="0.8">
-    <rect x="5.76" y="5.76" width="52.48" height="52.48" rx="0.43"/>
-    <rect x="11.008" y="11.008" width="41.984" height="41.984" rx="0.43"/>
-    <rect x="16.256" y="16.256" width="31.488" height="31.488" rx="0.43"/>
+    <rect x="8.06" y="8.06" width="47.88" height="47.88" rx="0.43"/>
+    <rect x="12.848" y="12.848" width="38.304" height="38.304" rx="0.43"/>
+    <rect x="17.636" y="17.636" width="28.728" height="28.728" rx="0.43"/>
   </g>
-  <rect x="21.504" y="21.504" width="20.992" height="20.992" rx="0.43" fill="none" stroke="#00dce9" stroke-width="0.8"/>
+  <rect x="22.424" y="22.424" width="19.152" height="19.152" rx="0.43" fill="none" stroke="#00dce9" stroke-width="0.8"/>
 </svg>

@@ -173,7 +173,7 @@ The sizing dropdown offers physical inches, common exact pixel dimensions (HD th
 
 ## Application icon
 
-The official icon uses three thin white concentric square outlines and a cyan innermost outline on a subtle charcoal-to-black diagonal-gradient tile. See [icon artwork and specification](assets/README.md) for the master, colors, optical sizes, platform integration and local build instructions.
+The official icon uses three thin white concentric square outlines and a cyan innermost outline on a subtle charcoal-to-black diagonal-gradient tile, with 76% symbol coverage relative to the tile. See [icon artwork and specification](assets/README.md) for the master, colors, optical sizes, platform integration and local build instructions.
 
 - [Editable SVG master](assets/inchception.svg)
 - [High-resolution PNG](assets/inchception.png)

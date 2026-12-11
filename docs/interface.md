@@ -51,3 +51,7 @@ Active workspace, virtual maximize and matte preview the captured session geomet
 ## macOS-first UI phase
 
 User deferred multi-monitor enhancements and requested UI work, with next testing on macOS. Match the Windows visual language using native AppKit table rows, app icons and running/hidden/active states, visible Accessibility status, state-aware workspace controls and logical-point preview with separately labeled display-mode pixel estimate. Keep the existing focused-window backend and existing display selector; no new multi-monitor behavior. Fresh Mac installs start with matte off for safer initial evaluation.
+
+## Approved icon internal margin
+
+The owner selected 76% of the rounded tile width for the outer square's centerline. Preserve the gradient, stroke weights, relative square proportions and macOS external padding. See [icon artwork](../assets/README.md). This is app-specific, not a universal Canon rule.

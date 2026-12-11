@@ -32,7 +32,7 @@ for base in [16, 32, 128, 256, 512] {
         let scales: [CGFloat] = pixels <= 20 ? [1, 0.7, 0.4] : [1, 0.8, 0.6, 0.4]
         let width: CGFloat = pixels <= 20 ? 3.2 : pixels <= 32 ? 2 : pixels <= 64 ? 1.3 : 0.8
         for (index, factor) in scales.enumerated() {
-            let half = 26.24 * factor
+            let half = 23.94 * factor
             let path = NSBezierPath(roundedRect: CGRect(x: 32-half, y: 32-half, width: 2*half, height: 2*half), xRadius: 0.43, yRadius: 0.43)
             path.lineWidth = width
             (index == scales.count-1 ? NSColor(red: 0, green: 220/255, blue: 233/255, alpha: 1) : NSColor(white: 238/255, alpha: 1)).setStroke()

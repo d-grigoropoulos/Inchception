@@ -37,7 +37,7 @@ fn artwork(size: u32, x: f64, y: f64) -> [u8; 4] {
 
     // Thin bezels at normal sizes, optically reinforced at small sizes.
     // The full-size master uses four concentric outlines, with the
-    // outer symbol occupying 82% of the square over the charcoal gradient.
+    // outer symbol spanning 76% of the 63-unit tile over the charcoal gradient.
     // At 16–20 px, omit one intermediate outline for legibility.
     let (scales, stroke): (&[f64], f64) = match size {
         0..=20 => (&[1.0, 0.7, 0.4], 3.2),
@@ -46,7 +46,7 @@ fn artwork(size: u32, x: f64, y: f64) -> [u8; 4] {
         _ => (&[1.0, 0.8, 0.6, 0.4], 0.8),
     };
     for (index, scale) in scales.iter().enumerate() {
-        let half = 26.24 * scale;
+        let half = 23.94 * scale;
         let outer = half + stroke / 2.0;
         let inner = half - stroke / 2.0;
         let outside = rounded(x, y, [32.0 - outer, 32.0 - outer, 32.0 + outer, 32.0 + outer], 0.43 + stroke / 2.0);
