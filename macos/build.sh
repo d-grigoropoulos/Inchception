@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the macOS prototype on this Mac only; no remote build or install.
+# Build locally; optionally install the verified bundle in /Applications. No upload.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -16,11 +16,23 @@ identity="${FOCAL_SIGN_IDENTITY:-${INCHCEPTION_SIGN_IDENTITY:-}}"
 if [[ -z "$identity" && -f "$identity_file" ]]; then
     identity="$(cat "$identity_file")"
 fi
-if [[ "${1:-}" == "--adhoc" ]]; then
-    identity="-"
-elif [[ $# -ne 0 ]]; then
-    echo "Usage: bash macos/build.sh [--adhoc]" >&2
+install=0
+adhoc=0
+for arg in "$@"; do
+    case "$arg" in
+        --install) install=1 ;;
+        --adhoc) adhoc=1 ;;
+        *) echo "Usage: bash macos/build.sh [--install | --adhoc]" >&2; exit 2 ;;
+    esac
+done
+if [[ "$install" == 1 && ( "$adhoc" == 1 || "$identity" == "-" ) ]]; then
+    echo "Installation requires a persistent signing identity." >&2
     exit 2
+fi
+if [[ "$adhoc" == 1 ]]; then identity="-"; fi
+if pgrep -x Focal >/dev/null || pgrep -x Inchception >/dev/null; then
+    echo "Quit Focal and any old Inchception copy normally before rebuilding." >&2
+    exit 1
 fi
 if [[ -z "$identity" ]]; then
     echo "Select a persistent signing identity first:" >&2
@@ -89,4 +101,9 @@ if ! mv "$stage/Focal.app" "$bundle"; then
     exit 1
 fi
 echo "Built: $bundle"
-echo "Open with: open \"$bundle\""
+if [[ "$install" == 1 ]]; then
+    FOCAL_SIGN_IDENTITY="$identity" bash macos/install.sh
+else
+    echo "Install persistently signed build with: bash macos/install.sh"
+    echo "Temporary development launch: open \"$bundle\""
+fi

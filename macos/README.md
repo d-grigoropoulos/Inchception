@@ -16,8 +16,8 @@ git clone https://github.com/d-grigoropoulos/focal.git focal
 cd focal
 bash macos/setup-signing.sh  # list valid identities; follow setup below
 # bash macos/setup-signing.sh FINGERPRINT
-bash macos/build.sh
-open target/macos/Focal.app
+bash macos/build.sh --install
+open /Applications/Focal.app
 ```
 
 For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the app before rebuilding. The local script bundles the Rust helper and icon and signs them with the selected persistent local identity. Complete the one-time signing setup below before building. Ad-hoc signing is available only as an explicit temporary option.
@@ -26,7 +26,7 @@ For an existing checkout, use `git pull --ff-only` instead of cloning. Quit the 
 
 1. Select the external 42-inch display. Check the physical diagonal (some nominal 42-inch panels are 41.5 inches).
 2. Keep 42 / 32 as defaults or enter your measured diagonal.
-3. Click Grant Accessibility access. In System Settings → Privacy & Security → Accessibility, enable the locally built Focal.app. Relaunch if needed.
+3. Click Grant Accessibility access. In System Settings → Privacy & Security → Accessibility, enable the installed `/Applications/Focal.app`. Relaunch if needed.
 4. Enable workspace. Matte is off on a fresh install and optional; an existing saved preference is preserved. Focus an ordinary app window (Finder, TextEdit, Safari). The prototype confines the focused resizable window after mouse release, preserving size where possible and shrinking only when necessary.
 5. The floating Restore button or menu bar ▣ → Restore workspace disables confinement, removes matte and attempts restoration of tracked windows. The menu bar also offers Show Focal and Quit.
 
@@ -53,11 +53,11 @@ The macOS icon generator includes an 8% transparent optical margin around the ap
 
 ## Persistent local signing (Canon)
 
-Follow [Canon's macOS signing convention](https://github.com/d-grigoropoulos/canon/blob/main/engineering/macos-signing.md). Keep the existing bundle identifier `com.inchception.local` and bundle path. In Keychain Access, use an existing Apple Development signing identity or create a self-signed certificate using Certificate Assistant > Create a Certificate: name `Focal Local`, Identity Type Self Signed Root, Certificate Type Code Signing. Keep the private key in your local keychain. Check signing trust for that certificate if needed; do not change unrelated trust settings.
+Follow [Canon's macOS signing convention](https://github.com/d-grigoropoulos/canon/blob/main/engineering/macos-signing.md). Keep the existing bundle identifier `com.inchception.local` and the permanent installed bundle path `/Applications/Focal.app`. In Keychain Access, use an existing Apple Development signing identity or create a self-signed certificate using Certificate Assistant > Create a Certificate: name `Focal Local`, Identity Type Self Signed Root, Certificate Type Code Signing. Keep the private key in your local keychain. Check signing trust for that certificate if needed; do not change unrelated trust settings.
 
 Run `bash macos/setup-signing.sh` to list valid identities. Copy the 40-character fingerprint of your chosen certificate and run `bash macos/setup-signing.sh FINGERPRINT`. This saves only the public fingerprint outside the repository in `~/Library/Application Support/Inchception/signing-identity`. Future builds reuse it; `FOCAL_SIGN_IDENTITY` can explicitly override it. The build validates the identity, signs helper then bundle, verifies signatures, and reports the designated requirement and changes from the previous build. No silent fallback. `bash macos/build.sh --adhoc` is an explicit temporary alternative, not a persistent permission solution.
 
-After switching signing identity, quit the app, remove only its stale Accessibility entry, add the current app bundle and enable access. Relaunch. The permission button opens settings on demand, while Enable workspace is disabled until trusted. Compare `codesign -d -r- target/macos/Focal.app` before and after another rebuild and check that Accessibility remains granted. Permission persistence is not guaranteed by signing alone. No certificates, keys or passwords are committed.
+After switching signing identity, quit the app, remove only its stale Accessibility entry, add the current app bundle and enable access. Relaunch. The permission button opens settings on demand, while Enable workspace is disabled until trusted. Compare `codesign -d -r- /Applications/Focal.app` before and after another rebuild and check that Accessibility remains granted. Permission persistence is not guaranteed by signing alone. No certificates, keys or passwords are committed.
 
 ## Focal migration
 
@@ -69,7 +69,7 @@ Current source candidate, not locally verified. Use the existing signed build co
 
 ## Consolidated macOS acceptance — 0.2.1
 
-Source candidate; not yet locally built or accepted. Quit Focal, pull main, run `bash macos/build.sh && open target/macos/Focal.app` from `~/Ergasterion/focal`. Retain the signing identity and bundle identifier. Test in one session:
+Source candidate; not yet locally built or accepted. Quit Focal, pull main, run `bash macos/build.sh --install && open /Applications/Focal.app` from `~/Ergasterion/focal`. Retain the signing identity and bundle identifier. Test in one session:
 
 1. Open on the MacBook display; confirm compact panel, scrolling, advanced settings, version and light/dark appearance. Check Accessibility status.
 2. Select the intended display and enter physical/desired inches (e.g. 42/32). Compare physical dimensions, logical points and reported pixels. Enable with matte off; drag Finder, TextEdit and the previously clipped app across each edge, release, and check title bar and resize edges. Confirm six-point fit clearance where Focal changes the frame.
@@ -83,3 +83,7 @@ Source candidate; not yet locally built or accepted. Quit Focal, pull main, run 
 - Toggle Show matte / Hide matte from the status menu while the workspace is active. Confirm no window is restored or moved solely because of the toggle; matte reappears only after verified containment. The active-session toggle does not replace the saved activation preference.
 - Check the menu readout distinguishes matte off, visible and paused. Try a fixed-size window that fits: it may be moved if position is writable without requiring a size setter.
 - If an app temporarily fails to respond during restoration, check that Focal retains a retry option instead of discarding its saved placement. Avoid deliberately force-quitting an app or changing security permissions just to exercise this check.
+
+## Permanent installed location — owner approved
+
+Use `/Applications/Focal.app` for normal operation. `target/macos/Focal.app` remains the signed development artifact. Quit both copies normally. `bash macos/build.sh --install` builds, verifies, then installs; `bash macos/install.sh` installs an already-built, persistently signed artifact without recompiling. A plain build remains build-only; `--adhoc` is temporary and cannot be combined with `--install`. The installer copies without resigning, verifies bundle identifier and configured signing certificate, stages on the destination volume, retains the previous bundle until the new installed signature verifies, and attempts rollback on failure. If rollback cannot finish, it reports the recovery path and retains the backup. No automatic sudo, unrelated deletion, security changes or upload. If /Applications is not writable, use a suitably authorized account or copy the verified bundle via Finder with explicit authentication. Do not run both copies. On the first move to Applications, quit Focal, remove only stale Focal/Inchception entries in Accessibility if necessary, add `/Applications/Focal.app` and enable it, then launch that exact path. If access remains denied, verify the signature, designated requirement and running executable path; do not loop authorization prompts or change unrelated permissions. Rebuild/install twice and check unchanged designated requirement, valid signatures and retained Accessibility. Installation, rollback and permission persistence remain unverified until tested locally.

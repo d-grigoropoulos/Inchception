@@ -27,4 +27,4 @@ tmp="$(mktemp "$config_dir/signing-identity.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 printf '%s\n' "$identity" > "$tmp"
 mv -f "$tmp" "$config_dir/signing-identity"
-echo "Saved local signing identity. Run bash macos/build.sh."
+echo "Saved local signing identity. Run bash macos/build.sh --install."

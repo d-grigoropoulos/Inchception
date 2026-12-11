@@ -224,3 +224,7 @@ macOS-first focused refinements: live physical-size preview, compact scrollable 
 Choose inches or logical resolution presets/custom width × height. Live preview shows physical estimates and reported display-mode pixels separately; the Rust helper verifies exact workspace geometry before activation. Matte pauses for unverified frames and on app switches; the floating Restore button never intentionally overlaps the workspace. Native build and acceptance pending; see [macOS consolidated acceptance](macos/README.md#consolidated-macos-acceptance--021).
 
 The 0.2.1 pre-acceptance correction adds live session-only matte controls, a menu-bar status readout, less restrictive fitting of fixed-size windows, and retention of original placements when AX restoration fails temporarily.
+
+## Local macOS installation
+
+After selecting a persistent signing identity, quit Focal and run `bash macos/build.sh --install` followed by `open /Applications/Focal.app`. Use the Applications copy for normal use and Accessibility approval. The plain build still produces `target/macos/Focal.app`; `bash macos/install.sh` installs an existing signed build. No upload or automatic privilege escalation. See [macOS instructions](macos/README.md#permanent-installed-location--owner-approved). Local validation pending.
