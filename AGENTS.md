@@ -309,19 +309,19 @@ All builds and verification are local-only. GitHub is used for source control an
 Windows (PowerShell):
 
 ```powershell
-New-Item -ItemType Directory -Force -Path 'C:\Development'
-Set-Location 'C:\Development'
-git clone https://github.com/d-grigoropoulos/Inchception.git
+New-Item -ItemType Directory -Force -Path 'C:\Ergasterion'
+Set-Location 'C:\Ergasterion'
+git clone https://github.com/d-grigoropoulos/Inchception.git focal
 Set-Location 'C:\Ergasterion\focal'
 ```
 
 macOS (Terminal):
 
 ```sh
-mkdir -p ~/Development
-cd ~/Development
-git clone https://github.com/d-grigoropoulos/Inchception.git
-cd Inchception
+mkdir -p ~/Ergasterion
+cd ~/Ergasterion
+git clone https://github.com/d-grigoropoulos/Inchception.git focal
+cd focal
 ```
 
 For an existing checkout, move the repository directory (including `.git`) rather than cloning over or deleting uncommitted work. Run the following build commands from the checkout root:
