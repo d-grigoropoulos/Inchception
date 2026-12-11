@@ -302,7 +302,7 @@ All builds and verification are local-only. GitHub is used for source control an
 
 - Install stable Rust using [rustup](https://rustup.rs/). The initial crate uses Rust 2024 edition (minimum Rust 1.85).
 - On Windows, install the Visual Studio Build Tools with Desktop development with C++ (MSVC and Windows SDK). On macOS, install the Xcode command line tools with `xcode-select --install`.
-- Build locally on Windows or macOS. Linux is not a supported target. The standard Windows checkout location is `C:\Development\Inchception`; on macOS, use `~/Development/Inchception`.
+- Build locally on Windows or macOS. Linux is not a supported target. The standard Windows checkout location is `C:\Ergasterion\focal`; on macOS, use `~/Ergasterion/focal`.
 - Keep Cargo.lock committed; use `--locked` for repeatable builds. The Windows prototype uses windows-sys and windows-link; an initial build may require a crate download. Do not require a network service at runtime.
 - No administrator rights, custom drivers, installer or GitHub Actions are needed to run the initial executable.
 
@@ -312,7 +312,7 @@ Windows (PowerShell):
 New-Item -ItemType Directory -Force -Path 'C:\Development'
 Set-Location 'C:\Development'
 git clone https://github.com/d-grigoropoulos/Inchception.git
-Set-Location 'C:\Development\Inchception'
+Set-Location 'C:\Ergasterion\focal'
 ```
 
 macOS (Terminal):
@@ -354,7 +354,7 @@ Use native Win32 controls through windows-sys for the first GUI rather than intr
 
 ## 17. Local Windows update workflow
 
-The Windows checkout at `C:\Development\Inchception` includes `update.ps1`, a manually invoked PowerShell 7 development helper. Close the GUI normally before updating. The helper uses a clean main branch, fast-forward-only Git pull, a locked local release build of both binaries and launches only on build success. It must not reset or discard local changes, kill the running application, elevate privileges, change system execution policy or run in the background. Provide a NoLaunch switch. The build and verification remain exclusively local. macOS uses the manual build workflow until a native helper is needed. See README for first-time bootstrap and usage.
+The Windows checkout at `C:\Ergasterion\focal` includes `update.ps1`, a manually invoked PowerShell 7 development helper. Close the GUI normally before updating. The helper uses a clean main branch, fast-forward-only Git pull, a locked local release build of both binaries and launches only on build success. It must not reset or discard local changes, kill the running application, elevate privileges, change system execution policy or run in the background. Provide a NoLaunch switch. The build and verification remain exclusively local. macOS uses the manual build workflow until a native helper is needed. See README for first-time bootstrap and usage.
 
 ## 18. Startup update check (Windows development launcher)
 
@@ -483,3 +483,7 @@ Owner approved persistent signing direction in Canon commit fc8820157992fc1a7dc8
 ## 48. Approved icon margin refinement
 
 Owner approved 76% internal symbol coverage relative to the rounded tile for the intended Focal identity. Update outer square centerline from 52.48 to 47.88 units in the SVG and both native generators, keeping nested ratios, gradient, strokes, optical small-size variants and macOS 84% outer artwork scale. Update supplementary PNG/ICO exports and documentation. No repository, binary, bundle identifier, signing identity, preference path or displayed application name changes in this margin-only pass. Native builds and visual checks remain pending on target machines.
+
+## Ergasterion — 2026-12-11
+
+Adopt the owner-approved [Canon local development root](https://github.com/d-grigoropoulos/canon/blob/main/engineering/README.md#approved-local-development-root--ergasterion-2026-12-11): macOS `~/Ergasterion/focal`, Windows `C:\Ergasterion\focal`. Preserve Git history, local changes, signing identities and application data. Owner moves existing checkouts locally after collision checks; no automatic relocation. Existing platform scope and build behavior unchanged. No native build, test or local move performed. Focal is the intended checkout name; repository and application identity remain unchanged until their separate rename.
