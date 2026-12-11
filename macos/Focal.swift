@@ -92,17 +92,17 @@ enum PrototypeError: LocalizedError {
     }
 }
 
-func regionFor(_ screen: NSScreen, physical: Double, target: Double) throws -> CGRect {
-    guard physical.isFinite, target.isFinite, physical >= 1, physical <= 300,
-          target >= 1, target < physical else {
-        throw PrototypeError.message("Enter a target smaller than the physical monitor (1–300 inches).")
-    }
+func regionFor(_ screen: NSScreen, physical: Double, target: Double, logicalSize: CGSize? = nil) throws -> CGRect {
     let cli = Bundle.main.url(forAuxiliaryExecutable: "focal-cli")
         ?? Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/focal-cli")
     let process = Process()
     process.executableURL = cli
-    process.arguments = [String(Int(screen.frame.width.rounded())), String(Int(screen.frame.height.rounded())),
-                         String(physical), String(target)]
+    let host = [String(Int(screen.frame.width.rounded())), String(Int(screen.frame.height.rounded()))]
+    if let size = logicalSize {
+        process.arguments = ["--pixels"] + host + [String(Int(size.width)), String(Int(size.height))]
+    } else {
+        process.arguments = host + [String(physical), String(target)]
+    }
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = FileHandle.nullDevice
@@ -162,11 +162,12 @@ final class MattePanel: NSPanel {
 final class WorkspacePreview: NSView {
     var aspect: CGFloat = 16.0 / 9.0 { didSet { needsDisplay = true } }
     var fraction: CGFloat = 0 { didSet { needsDisplay = true } }
+    var heightFraction: CGFloat = 0 { didSet { needsDisplay = true } }
     var diagonalLabel: String = "" { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard aspect > 0, fraction > 0, fraction <= 1 else { return }
+        guard aspect > 0, fraction > 0, fraction <= 1, heightFraction > 0, heightFraction <= 1 else { return }
         let available = bounds.insetBy(dx: 4, dy: 4)
         guard available.width > 0, available.height > 0 else { return }
         let width = min(available.width, available.height * aspect)
@@ -174,7 +175,7 @@ final class WorkspacePreview: NSView {
         let outer = NSRect(x: available.midX - width/2, y: available.midY - height/2, width: width, height: height)
         NSColor(red: 8/255, green: 9/255, blue: 11/255, alpha: 1).setFill()
         NSBezierPath(roundedRect: outer, xRadius: 5, yRadius: 5).fill()
-        let inner = outer.insetBy(dx: width * (1-fraction)/2, dy: height * (1-fraction)/2)
+        let inner = outer.insetBy(dx: width * (1-fraction)/2, dy: height * (1-heightFraction)/2)
         NSColor(red: 0, green: 220/255, blue: 233/255, alpha: 1).setStroke()
         let line = NSBezierPath(roundedRect: inner, xRadius: 1, yRadius: 1)
         line.lineWidth = 1.5
@@ -258,6 +259,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private let displays = NSPopUpButton()
     private let physical = NSComboBox()
     private let desired = NSComboBox()
+    private let sizingMode = NSPopUpButton()
+    private let resolution = NSComboBox()
+    private var sizingGrid: NSGridView?
+    private var previewValid = false
     private let physicalPresets = ["13.3", "14", "15.6", "16", "17.3", "19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "31.5", "32", "34", "38", "40", "41.5", "42", "43", "45", "48", "49", "50", "55", "57", "65", "75", "77", "83", "85", "98"]
     private let desiredPresets = ["19", "21.5", "22", "23.8", "24", "25", "27", "28", "30", "32", "34", "38", "40", "42", "43", "48", "49", "55"]
     private let matteOption = NSSwitch()
@@ -290,6 +295,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     private var timer: Timer?
     private var spaceObserver: NSObjectProtocol?
     private var displayObserver: NSObjectProtocol?
+    private var activationObserver: NSObjectProtocol?
     private var busy = false
     private var running = false
     private var lastStatus = ""
@@ -300,7 +306,15 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         NSApp.setActivationPolicy(.regular)
         physical.addItems(withObjectValues: physicalPresets)
         desired.addItems(withObjectValues: desiredPresets)
-        for field in [physical, desired] {
+        resolution.addItems(withObjectValues: ["1024 × 576", "1280 × 720", "1366 × 768", "1440 × 900", "1600 × 900", "1920 × 1080", "1920 × 1200", "2560 × 1440", "3440 × 1440", "3840 × 2160"])
+        sizingMode.addItems(withTitles: ["Inches", "Logical resolution"])
+        sizingMode.selectItem(at: defaults.string(forKey: "sizingMode") == "resolution" ? 1 : 0)
+        sizingMode.target = self
+        sizingMode.action = #selector(updatePreview)
+        sizingMode.setAccessibilityLabel("Workspace sizing mode")
+        resolution.setAccessibilityLabel("Workspace width and height in logical points")
+        resolution.stringValue = defaults.string(forKey: "logicalResolution") ?? "1280 × 720"
+        for field in [physical, desired, resolution] {
             field.isEditable = true
             field.completes = false
             field.numberOfVisibleItems = 12
@@ -378,9 +392,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let grid = NSGridView(views: [
 
             [NSTextField(labelWithString: "Physical display (inches)"), physical],
-            [NSTextField(labelWithString: "Desired size (inches)"), desired]
+            [NSTextField(labelWithString: "Sizing mode"), sizingMode],
+            [NSTextField(labelWithString: "Desired size (inches)"), desired],
+            [NSTextField(labelWithString: "Resolution (points)"), resolution]
         ])
-        grid.rowSpacing = 10
+        sizingGrid = grid
+        resolution.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
+        grid.rowSpacing = 8
         grid.columnSpacing = 12
         displays.widthAnchor.constraint(greaterThanOrEqualToConstant: 170).isActive = true
         physical.widthAnchor.constraint(greaterThanOrEqualToConstant: 90).isActive = true
@@ -500,6 +518,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         physical.action = #selector(updatePreview)
         desired.target = self
         desired.action = #selector(updatePreview)
+        resolution.target = self
+        resolution.action = #selector(updatePreview)
         updatePreview()
         controls.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -531,6 +551,13 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         appItem.submenu = appMenu
         NSApp.mainMenu = mainMenu
 
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.running else { return }
+            // Avoid covering a newly focused window using a previous window's verification.
+            self.setMatteVisible(false)
+        }
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -610,21 +637,71 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         accessStatus.textColor = trusted ? .secondaryLabelColor : .systemOrange
         permission.isEnabled = !trusted
         permission.title = trusted ? "Access granted" : "Open Accessibility settings"
-        start.isEnabled = running || !saved.isEmpty || trusted
+        start.isEnabled = running || !saved.isEmpty || (trusted && previewValid)
         toggleMenuItem?.isEnabled = start.isEnabled
     }
 
+    private var resolutionMode: Bool { sizingMode.indexOfSelectedItem == 1 }
+
+    private func configuredRegion(_ screen: NSScreen, verify: Bool) throws -> CGRect {
+        guard let host = Double(physical.stringValue), host.isFinite, host >= 1, host <= 300 else {
+            throw PrototypeError.message("Enter a valid physical display size (1–300 inches).")
+        }
+        let hostWidth = Int(screen.frame.width.rounded())
+        let hostHeight = Int(screen.frame.height.rounded())
+        let width: Int
+        let height: Int
+        var target = 0.0
+        if resolutionMode {
+            let parts = resolution.stringValue.lowercased().replacingOccurrences(of: "×", with: "x").split(separator: "x")
+            guard parts.count == 2,
+                  let w = Int(parts[0].trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let h = Int(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                throw PrototypeError.message("Enter a resolution as width × height in logical points.")
+            }
+            width = w
+            height = h
+        } else {
+            guard let inches = Double(desired.stringValue), inches.isFinite, inches >= 1, inches < host else {
+                throw PrototypeError.message("Enter a target smaller than the physical display.")
+            }
+            target = inches
+            width = Int((Double(hostWidth) * inches / host).rounded())
+            height = Int((Double(hostHeight) * inches / host).rounded())
+        }
+        guard width >= 64, height >= 64, width <= hostWidth, height <= hostHeight else {
+            throw PrototypeError.message("Choose dimensions between 64 points and the display size.")
+        }
+        let region = CGRect(x: screen.frame.minX + CGFloat((hostWidth - width) / 2),
+                            y: screen.frame.maxY - CGFloat((hostHeight - height) / 2 + height),
+                            width: CGFloat(width), height: CGFloat(height))
+        guard screen.visibleFrame.contains(region) else {
+            throw PrototypeError.message("Workspace overlaps the menu bar or Dock. Choose a smaller size.")
+        }
+        if verify {
+            let actual = try regionFor(screen, physical: host, target: target,
+                                       logicalSize: resolutionMode ? region.size : nil)
+            guard actual == region else { throw PrototypeError.message("Geometry preview and helper disagree. Workspace not enabled.") }
+        }
+        return region
+    }
+
+    private func persistSettings(_ id: CGDirectDisplayID) {
+        defaults.set(physical.stringValue, forKey: "physical")
+        defaults.set(desired.stringValue, forKey: "target")
+        defaults.set(resolutionMode ? "resolution" : "inches", forKey: "sizingMode")
+        defaults.set(resolution.stringValue, forKey: "logicalResolution")
+        defaults.set(id, forKey: "display")
+        defaults.set(matteOption.state == .on, forKey: "matte")
+    }
+
     @objc func saveDefaults() {
-        guard !running, let screen = chosenScreen(), let id = screenID(screen),
-              let host = Double(physical.stringValue), let target = Double(desired.stringValue) else {
+        guard !running, saved.isEmpty, let screen = chosenScreen(), let id = screenID(screen) else {
             report("Select a display and enter valid dimensions."); return
         }
         do {
-            _ = try regionFor(screen, physical: host, target: target)
-            defaults.set(physical.stringValue, forKey: "physical")
-            defaults.set(desired.stringValue, forKey: "target")
-            defaults.set(id, forKey: "display")
-            defaults.set(matteOption.state == .on, forKey: "matte")
+            _ = try configuredRegion(screen, verify: true)
+            persistSettings(id)
             report("Default saved on this Mac for this user.")
         } catch { report(error.localizedDescription) }
     }
@@ -666,7 +743,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         refreshAccessStatus()
         displays.isEnabled = !locked
         physical.isEnabled = !locked
-        desired.isEnabled = !locked
+        sizingMode.isEnabled = !locked
+        desired.isEnabled = !locked && !resolutionMode
+        resolution.isEnabled = !locked && resolutionMode
         matteOption.isEnabled = !locked
     }
 
@@ -683,35 +762,40 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
     }
 
     @objc func updatePreview() {
-        // Preserve the actual active-session preview when reopening the panel.
         if running { return }
-        guard let screen = chosenScreen(),
-              let host = Double(physical.stringValue), let target = Double(desired.stringValue),
-              host.isFinite, target.isFinite, host >= 1, host <= 300, target >= 1, target < host else {
+        sizingGrid?.row(at: 2).isHidden = resolutionMode
+        sizingGrid?.row(at: 3).isHidden = !resolutionMode
+        desired.isEnabled = saved.isEmpty && !resolutionMode
+        resolution.isEnabled = saved.isEmpty && resolutionMode
+        defer { refreshAccessStatus() }
+        do {
+            guard let screen = chosenScreen(), let host = Double(physical.stringValue) else {
+                throw PrototypeError.message("Select a display and enter its physical size.")
+            }
+            let region = try configuredRegion(screen, verify: false)
+            let xRatio = region.width / screen.frame.width
+            let yRatio = region.height / screen.frame.height
+            let aspect = Double(screen.frame.width / screen.frame.height)
+            let hostHeightCM = host * 2.54 / sqrt(1 + aspect * aspect)
+            let widthCM = hostHeightCM * aspect * Double(xRatio)
+            let heightCM = hostHeightCM * Double(yRatio)
+            let diagonal = hypot(widthCM, heightCM) / 2.54
+            diagram.aspect = screen.frame.width / screen.frame.height
+            diagram.fraction = xRatio
+            diagram.heightFraction = yRatio
+            diagram.diagonalLabel = String(format: "%.1f″", diagonal).replacingOccurrences(of: ".0″", with: "″")
+            let pixels = screenID(screen).map { id -> String in
+                let pw = Int((CGFloat(CGDisplayPixelsWide(id)) * xRatio).rounded())
+                let ph = Int((CGFloat(CGDisplayPixelsHigh(id)) * yRatio).rounded())
+                return "\n≈ \(pw) × \(ph) display pixels (reported mode)"
+            } ?? ""
+            preview.stringValue = screen.localizedName + "\n" + String(format: "%.1f × %.1f cm · %.1f%% of display area", widthCM, heightCM, Double(xRatio * yRatio) * 100) + "\n\(Int(region.width)) × \(Int(region.height)) logical points" + pixels
+            previewValid = true
+        } catch {
             diagram.fraction = 0
-            preview.stringValue = "Enter a valid physical and target size."
-            return
-        }
-        let ratio = target / host
-        diagram.aspect = screen.frame.width / screen.frame.height
-        diagram.fraction = CGFloat(ratio)
-        diagram.diagonalLabel = String(format: "%.1f″", target).replacingOccurrences(of: ".0″", with: "″")
-        let w = Int((screen.frame.width * ratio).rounded())
-        let h = Int((screen.frame.height * ratio).rounded())
-        let pixels = screenID(screen).map { id -> String in
-            let pw = Int((Double(CGDisplayPixelsWide(id)) * ratio).rounded())
-            let ph = Int((Double(CGDisplayPixelsHigh(id)) * ratio).rounded())
-            return "\n≈ \(pw) × \(ph) display pixels (reported mode)"
-        } ?? ""
-        let aspect = Double(screen.frame.width / screen.frame.height)
-        let heightCM = target * 2.54 / sqrt(1 + aspect * aspect)
-        let widthCM = heightCM * aspect
-        preview.stringValue = screen.localizedName + "\n" + String(format: "%.1f × %.1f cm · %.1f%% of display area", widthCM, heightCM, ratio * ratio * 100) + "\n\(w) × \(h) logical points" + pixels
-        let region = CGRect(x: screen.frame.minX + CGFloat(floor((screen.frame.width - CGFloat(w)) / 2)),
-                            y: screen.frame.maxY - CGFloat(floor((screen.frame.height - CGFloat(h)) / 2)) - CGFloat(h),
-                            width: CGFloat(w), height: CGFloat(h))
-        if !screen.visibleFrame.contains(region) {
-            preview.stringValue += "\nChoose a smaller size to avoid the menu bar or Dock."
+            diagram.heightFraction = 0
+            preview.stringValue = error.localizedDescription
+            previewValid = false
         }
     }
 
@@ -760,27 +844,23 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
             report("Accessibility access is required. Use Open Accessibility settings.")
             return
         }
-        guard let screen = chosenScreen(), let id = screenID(screen),
-              let host = Double(physical.stringValue), let target = Double(desired.stringValue) else {
+        guard let screen = chosenScreen(), let id = screenID(screen) else {
             report("Select a display and enter valid dimensions."); return
         }
         do {
-            let region = try regionFor(screen, physical: host, target: target)
+            let region = try configuredRegion(screen, verify: true)
             activeID = id
             activeFrame = screen.frame
             activeRegion = region
             activeAXRegion = axRect(region)
             running = true
-            defaults.set(physical.stringValue, forKey: "physical")
-            defaults.set(desired.stringValue, forKey: "target")
-            defaults.set(id, forKey: "display")
-            defaults.set(matteOption.state == .on, forKey: "matte")
+            persistSettings(id)
             if matteOption.state == .on { createMatte(screen.frame, region) }
             createRestore(screen.frame, region)
             timer = Timer.scheduledTimer(withTimeInterval: 0.30, repeats: true) { [weak self] _ in self?.tick() }
             updateControls()
             controls.orderOut(nil)
-            report("Workspace active. Click Restore or use the menu bar.")
+            report(restorePanel == nil ? "Workspace active. Use the menu bar to restore." : "Workspace active. Click Restore or use the menu bar.")
         } catch { report(error.localizedDescription) }
     }
 
@@ -827,9 +907,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSWindowDelegate, NSCom
         let margin: CGFloat = 8
         // Avoid the system menu bar: prefer the lower matte margin.
         let visible = chosenScreen()?.visibleFrame ?? host
-        let x = max(visible.minX, visible.maxX - w - margin)
-        let y = min(visible.maxY - h, visible.minY + margin)
-        let frame = CGRect(x: x, y: y, width: w, height: h)
+        let candidates = [
+            CGRect(x: visible.maxX - w - margin, y: visible.minY + margin, width: w, height: h),
+            CGRect(x: visible.minX + margin, y: visible.minY + margin, width: w, height: h),
+            CGRect(x: visible.maxX - w - margin, y: visible.maxY - h - margin, width: w, height: h),
+            CGRect(x: visible.minX + margin, y: visible.maxY - h - margin, width: w, height: h)
+        ]
+        // No floating button over the workspace: the status menu remains available.
+        guard let frame = candidates.first(where: { visible.contains($0) && !$0.intersects(region) }) else { return }
         let popup = panel(frame, clickThrough: false)
         popup.level = .statusBar
         let button = NSButton(title: "Restore", target: self, action: #selector(restoreAll))

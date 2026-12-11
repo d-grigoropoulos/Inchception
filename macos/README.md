@@ -63,6 +63,17 @@ After switching signing identity, quit the app, remove only its stale Accessibil
 
 Formerly Inchception. Existing checkouts keep their Git history and remote; use the lowercase `focal` directory under Ergasterion. Quit both old and new applications before rebuilding. The old bundle/executables are not automatically deleted; launch the new Focal artifact and update shortcuts. Bundle identifier and legacy local preference/signing storage remain unchanged for compatibility. The bundle path change may require one-time Accessibility reapproval. No new native validation yet.
 
-## Local acceptance — 0.1.1
+## Local acceptance — 0.2.0
 
 Current source candidate, not locally verified. Use the existing signed build command. Verify a 42-inch to 32-inch region and correct centimetre/point/pixel preview; check compact layout and scroll access to advanced settings on the MacBook Air. Check the single Enable/Restore action and menu-bar state, and Shift-Command-E while Focal is focused (not a global shortcut). Test Finder, Safari and a window with a minimum size larger than the workspace. With matte off, drag and resize each edge; confirm full title bar and borders stay visible. Repeat with matte on. After mouse release, verify all edges, including corners, remain visible; if the app resists fitting, the matte must stay off rather than obscure content. Check application switching, unsupported windows, permission changes and restore of original placements. The 6-point fit clearance (3-point strict verification clearance) does not change the nominal physical workspace. Matte safety is based on the focused AX frame sampled by the existing 300 ms timer; transient clipping between samples and window shadows may still occur. Report app, display scaling and matte state if clipping persists. No animations or new sizing modes in this pass.
+
+## Consolidated macOS acceptance — 0.2.0
+
+Source candidate; not yet locally built or accepted. Quit Focal, pull main, run `bash macos/build.sh && open target/macos/Focal.app` from `~/Ergasterion/focal`. Retain the signing identity and bundle identifier. Test in one session:
+
+1. Open on the MacBook display; confirm compact panel, scrolling, advanced settings, version and light/dark appearance. Check Accessibility status.
+2. Select the intended display and enter physical/desired inches (e.g. 42/32). Compare physical dimensions, logical points and reported pixels. Enable with matte off; drag Finder, TextEdit and the previously clipped app across each edge, release, and check title bar and resize edges. Confirm six-point fit clearance where Focal changes the frame.
+3. Enable matte on a new session. Check focus changes, resizing, dragging and an app with a minimum size larger than the workspace. Matte should pause when containment cannot be verified; brief transitions may occur with the 300 ms timer. It is not a guarantee of shadow containment or all-window confinement.
+4. Restore via floating button and status menu; check original frame. For a nearly full workspace, floating button may be omitted if no safe corner exists. Test Shift-Command-E while Focal is active (not global).
+5. Select Logical resolution, choose 1280 × 720 or a custom smaller size that fits the current logical desktop; check non-host-aspect rectangles and invalid/oversized input. The mode uses logical points, not a physical pixel-mode change. Verify exact preview/activation agreement. Switch back to inches, confirm saved inputs remain. Restart to confirm last valid settings and appearance persist.
+6. Repeat persistent signing rebuild and permission check. Record app, scaling, matte state and whether any clipping remains. Restore before quitting. No multi-monitor enhancements in this candidate.

@@ -10,7 +10,7 @@ Before project work, read [Canon AGENTS.md](https://github.com/d-grigoropoulos/c
 
 Physical workspace management for Windows and macOS.
 
-**Status:** Proposed design · **Version:** 0.1.1 source candidate · **Scope:** Personal desktop utility
+**Status:** Native prototypes · **Version:** 0.2.0 source candidate · **Scope:** Personal desktop utility
 
 ## 1. Vision
 
@@ -495,3 +495,7 @@ Owner requested the full rename including file names. Focal is the active applic
 ## 50. macOS compact UI and edge-clipping safety — 0.1.1 (2026-12-11)
 
 Owner approved refinements and reported active-window edges appeared cut off in previous testing. Exact app, scaling and matte state not supplied. Likely source issues: closeEnough tolerance permits edge overlap, and successful AX setters do not guarantee actual size. Fit with six logical points clearance and require actual focused AX frame inside a three-point inset before showing matte; hide overlays while mouse buttons are down, focus is unsupported/unverified, or fit fails. Keep bounded retries, original placement tracking, existing display scope and recovery paths. The 300 ms timer means transient clipping remains possible; shadows are not guaranteed inside AX bounds. Nominal workspace dimensions unchanged. Native compact scrollable panel, larger live preview with centimetres and selected display, single state-aware primary action, advanced display/appearance/save, menu symbol and local Shift-Command-E; retain app list and floating restore. Resolution sizing, global shortcuts and animation deferred; no new multi-monitor work. Bump patch 0.1.0 to 0.1.1, bundle build 2; synchronized Cargo manifest/lock, plist and current docs. GitHub repository now accessible at d-grigoropoulos/focal. No local compilation, runtime tests or distribution performed. Source review only; run macos/README.md acceptance locally. Existing signing ID, storage and bundle identifier retained.
+
+## 51. macOS consolidated sizing and safety milestone — 0.2.0 (2026-12-11)
+
+Owner requested more changes for one local acceptance session. Add inches/logical-resolution modes with editable presets/custom dimensions and saved independent values. Reuse shared Rust centered_pixels via CLI --pixels; inexpensive live Swift preview checks identical rounded geometry at save/activation. Reject invalid or too-small geometry and disable activation until valid; preview width/height ratios independent and physical cm estimated from host diagonal. Hide matte on app activation until actual containment verified. Float Restore only in a visible corner outside workspace, else menu bar fallback. Retain prior 0.1.1 safety clearance and bounded retries, no global shortcuts, no new monitor management. Version milestone 0.2.0, bundle build 3; manifest, lock, plist, current docs synchronized. Source review only: no local compilation, native tests, CI or publication. See consolidated acceptance checklist in macos/README.md. Windows behavior unchanged except additive CLI and version metadata.
